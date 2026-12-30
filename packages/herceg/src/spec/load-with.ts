@@ -5,10 +5,13 @@
 // (web/families.ts), so a page fetches only the code its charts draw with.
 
 import {
+  type Clock,
   type ColumnInput,
   encodedCategory,
   type NumericArray,
-  time,
+  type TimeInput,
+  TimeReader,
+  timeOn,
   UNTYPED,
 } from "../data/column.ts";
 import { geometry } from "../data/geometry.ts";
@@ -556,10 +559,12 @@ function loadColumn(column: ColumnSpec, buffers: readonly SpecBuffer[]): ColumnI
     throw new TypeError("expected an array of values or a column object; received neither");
   }
   switch (column.type) {
-    case "time":
+    case "time": {
+      const clock = column.naive ? "UTC" : undefined;
       return "values" in column
-        ? time(timeValues(column.values))
-        : time(binary(column.dtype, column.buffer, buffers));
+        ? inlineTimes(column.values, clock)
+        : timeOn(clock, binary(column.dtype, column.buffer, buffers));
+    }
     case "number":
       return binary(column.dtype, column.buffer, buffers);
     case "category": {
@@ -638,18 +643,12 @@ function numberList(values: unknown, name: string): number[] {
   return values;
 }
 
-function timeValues(values: unknown): number[] {
+/** A JSON array of times, epoch milliseconds or text (null for missing), read where `clock` or the first says. */
+function inlineTimes(values: unknown, clock: Clock | undefined): TimeInput {
   if (!Array.isArray(values)) throw new TypeError("values: expected an array of times");
-  return values.map((value, row) => {
-    if (value === null) return Number.NaN;
-    const time = typeof value === "string" ? Date.parse(value) : value;
-    if (typeof time !== "number" || Number.isNaN(time)) {
-      throw new TypeError(
-        `row ${row}: expected epoch milliseconds or an ISO 8601 time; received ${JSON.stringify(value)}`,
-      );
-    }
-    return time;
-  });
+  const reader = new TimeReader(clock, clock);
+  const times = Float64Array.from(values, (value, row) => reader.read(value, row));
+  return timeOn(reader.clock, times);
 }
 
 function inlineCodes(codes: unknown, size: number): Int32Array {

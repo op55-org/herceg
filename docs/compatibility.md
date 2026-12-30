@@ -115,11 +115,11 @@ What a spec leaves out keeps its meaning where that meaning selects,
 filters, groups, counts, or identifies rows: a view by channels with no
 channels named follows every channel of its store, those made later too,
 and groups come in the order their keys first appeared. Options that
-default to the reader's environment, `locale` and `timeZone`, follow the
-reader. The look may improve in a minor, with a changelog entry: default
-palettes, spacing, fonts, tick choices, text measurement, the renderer
-`"auto"` picks, and how a row selection shows in marks of tables derived
-from the bound one. Pixels are not promised.
+default to the reader's environment, `locale` and, for instants,
+`timeZone`, follow the reader. The look may improve in a minor, with a
+changelog entry: default palettes, spacing, fonts, tick choices, text
+measurement, the renderer `"auto"` picks, and how a row selection shows in
+marks of tables derived from the bound one. Pixels are not promised.
 
 ### Versions
 

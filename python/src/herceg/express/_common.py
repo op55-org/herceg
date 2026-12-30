@@ -940,8 +940,12 @@ def category_column(codes: Sequence[int] | np.ndarray, labels: Sequence[str]) ->
     return Column("category", np.asarray(codes, dtype="<i4"), tuple(labels))
 
 
-def number_column(data: Sequence[float] | np.ndarray, kind: str = "number") -> Column:
-    return Column("time" if kind == "time" else "number", np.asarray(data, dtype="<f8"))
+def number_column(data: Sequence[float] | np.ndarray, like: Column | None = None) -> Column:
+    """Numbers, or with ``like`` a time column, times of its kind."""
+    numbers = np.asarray(data, dtype="<f8")
+    if like is None or like.kind != "time":
+        return Column("number", numbers)
+    return Column("time", numbers, naive=like.naive)
 
 
 def rows_table(variables: Mapping[str, Levels], rows: np.ndarray) -> dict[str, Column]:
@@ -972,10 +976,7 @@ def repeated(
 
 def subset(table: Mapping[str, Column], rows: np.ndarray | slice) -> dict[str, Column]:
     """Some rows of a table."""
-    return {
-        name: Column(column.kind, column.values[rows], column.dictionary)
-        for name, column in table.items()
-    }
+    return {name: column.holding(column.values[rows]) for name, column in table.items()}
 
 
 def fresh(wanted: Sequence[str], taken: set[str]) -> list[str]:

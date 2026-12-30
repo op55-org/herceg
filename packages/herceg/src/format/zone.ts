@@ -2,6 +2,7 @@
 // same calendar fields expressed as if they were UTC, which lets calendar math
 // use UTC calendar arithmetic regardless of the zone.
 
+import { hasOffset, isoTime } from "../data/iso-time.ts";
 import { intlOffset } from "../data/zone-offset.ts";
 
 /** "UTC", "local" (the runtime's zone), or an IANA zone such as "Europe/Belgrade". */
@@ -55,4 +56,15 @@ export function fromWall(zone: TimeZone, wall: number): number {
   // Valid with the earlier offset, or skipped: the earlier offset places a
   // skipped wall time after the jump.
   return before;
+}
+
+/**
+ * A constant on a time axis, a rule's place or a domain's end, as its
+ * number: ISO 8601 text without an offset is read on `zone`'s clock. NaN
+ * for other text.
+ */
+export function constantTime(value: number | string, zone: TimeZone): number {
+  if (typeof value === "number") return value;
+  const time = isoTime(value);
+  return Number.isNaN(time) || hasOffset(value) ? time : fromWall(zone, time);
 }

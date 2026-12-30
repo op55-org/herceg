@@ -8,7 +8,7 @@ import { untold, writesOf } from "../data/table.ts";
 import { cellText, type PlacedColumn } from "./columns.ts";
 import { rawCell, rowsChanged, summariesOf, textCell, totalsCells } from "./export-read.ts";
 import type { LocalRows, ReadRequest, RowsRead } from "./export-rows.ts";
-import { groupCell, headerTexts } from "./grouped.ts";
+import { groupCell, groupClock, headerTexts } from "./grouped.ts";
 
 /** The rows `state` shows, as `request` asks for them. */
 export function readLocal(
@@ -48,6 +48,9 @@ export function readLocal(
           pivot
             ? pivot.read(column.id, group)
             : groupCell(groups!, table, group, depth, column, column.id === label),
+          pivot
+            ? pivot.clock(column)
+            : groupClock(groups!, table, depth, column, column.id === label),
         );
       else
         textCell(
@@ -123,11 +126,10 @@ function recordWriter(
   raw: boolean,
 ): (cells: string[], plain: Uint8Array, c: number, position: number) => void {
   if (raw && field !== null)
-    return (cells, plain, c, position) =>
-      rawCell(cells, plain, c, {
-        value: table.value(field as never, position) as number | string | null,
-        kind,
-      });
+    return (cells, plain, c, position) => {
+      const value = table.value(field as never, position) as number | string | null;
+      rawCell(cells, plain, c, { value, kind }, table.clock(field as never));
+    };
   return (cells, plain, c, position) =>
     textCell(cells, plain, c, cellText(content, table, position));
 }

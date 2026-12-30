@@ -207,8 +207,10 @@ createChart(element, { legend: { exclude: { mark: "cities" } }, marks: [] });
 
 // An axis' domain is its two ends, or the categories in their bands' order.
 createChart(element, { x: { domain: [0, 10] }, y: { domain: ["low", "mid", "high"] }, marks: [] });
+// Along times, either end may be text.
+createChart(element, { x: { domain: ["2026-01-02", Date.now()] }, marks: [] });
 // @ts-expect-error a domain is ends or names, not a mix
-createChart(element, { x: { domain: ["low", 10] }, marks: [] });
+createChart(element, { x: { domain: ["low", "mid", 10] }, marks: [] });
 // Or the rows give the bands' order.
 createChart(element, { x: { order: "rows" }, scales: { y: { order: "rows" } }, marks: [] });
 // @ts-expect-error rows' order is the one order of its own

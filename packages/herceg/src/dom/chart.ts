@@ -675,6 +675,8 @@ export class MountedChart implements Chart, ExportsScene {
   #described: string | undefined;
   #describeTimer: ReturnType<typeof setTimeout> | 0 = 0;
   #toldOverlap = false;
+  /** Whether it has told of times on two clocks. */
+  #toldClocks = false;
   /** The navigator's sliders, which load when the chart first has a navigator. */
   #navigator: NavigatorControls | undefined;
   /** The chart's place in its alignment group, while its options name one. */
@@ -3655,6 +3657,14 @@ export class MountedChart implements Chart, ExportsScene {
     // The caption says what the description says, drawn again where it changed.
     if (model.recountCaption()) this.#invalidate(false);
     if (model.overlapped) this.#tellOverlap(model.overlapped);
+    const { mixedClocks } = model;
+    if (mixedClocks && !this.#toldClocks) {
+      this.#toldClocks = true;
+      importChecks().then(
+        ({ clockInfo }) => this.#report(new ChartError(clockInfo(mixedClocks))),
+        () => {},
+      );
+    }
   }
 
   /**

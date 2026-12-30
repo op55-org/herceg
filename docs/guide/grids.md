@@ -61,7 +61,7 @@ grids of the same rows share the view and the selection store.
 | --- | --- |
 | `data` | A row view. |
 | `columns` | The columns, as above. |
-| `timeZone`, `locale` | How times and numbers are written (the runtime's locale and `"local"` zone by default); an unknown zone is refused as the model is made. |
+| `timeZone`, `locale` | How times and numbers are written. By default the runtime's locale, and each column's times on their own clock: [those without a zone](data.md#times-with-and-without-a-zone) as written, instants on the reader's. An unknown zone is refused as the model is made. |
 | `rowHeight` | Pixels per row; 28 by default. |
 | `fields` | [Field displays](#field-displays): rules as charts take them, or `compileFields(rules)` shared with other grids and charts; without them, missing values are empty. |
 | `selectionStore`, `channel` | Where selected rows go (`"grid-rows"` by default). |
@@ -1035,7 +1035,7 @@ in place of sort keys and groups, a [pivot](#remote-pivots). Layout and
 user state stay in the model. `validateGridQuery(query, schema)` checks
 one and refuses unknown properties. Its semantics are the local grid's:
 missing values sort last both ways, labels by UTF-16 code units (unless
-the source [declares an order of its own](#text-order-equality-and-infinities)),
+the source [declares an order of its own](#times-text-order-equality-and-infinities)),
 ties by the source's key; times are epoch ms. Groups may be of a field's
 values, of a time's calendar buckets, or of a number's bins (below).
 
@@ -1433,7 +1433,12 @@ const states = { colour: [null, { several: true }, null] } as const;
 [Pivot windows](#remote-pivots) put labels, markers and `null` directly in
 each vector of results.
 
-### Text order, equality, and infinities
+### Times, text order, equality, and infinities
+
+Times a source answers are instants, but for those of the fields its
+schema names as `naive: ["day"]`: [times without a zone](data.md#times-with-and-without-a-zone),
+epoch milliseconds of their parts in UTC, which grids show and export as
+written. `memorySource` names its table's.
 
 By default a source orders labels as the grid does, by UTF-16 code units,
 takes two labels as equal only when they are identical, and holds both
@@ -1818,7 +1823,7 @@ and `null` elsewhere, or leaves them out where a row has none:
 - The grid checks each answer against its request and the snapshot's
   other windows (`"invalid-response"` where they disagree). Keys across
   must be unique, and in UTF-16 order unless the source
-  [declares its own](#text-order-equality-and-infinities).
+  [declares its own](#times-text-order-equality-and-infinities).
 
 #### Blocks of keys across
 
@@ -2162,7 +2167,7 @@ await exportGrid(model, { format: "tsv", rows: "selected", columns: ["service", 
 | Option | Default | Means |
 | --- | --- | --- |
 | `format` | `"csv"` | Or `"tsv"`. |
-| `values` | `"text"` | The text cells show (formats, mappings, missing text, a link's text). `"raw"`: each value by its kind, numbers as JavaScript writes them (a remote source's [digits](#exact-digits) as given), times in ISO 8601 UTC, categories' labels, missing values empty; a count is a number, in a time column too. |
+| `values` | `"text"` | The text cells show (formats, mappings, missing text, a link's text). `"raw"`: each value by its kind, numbers as JavaScript writes them (a remote source's [digits](#exact-digits) as given), times in ISO 8601, instants in UTC with a `Z` and times without a zone without one, categories' labels, missing values empty; a count is a number, in a time column too. |
 | `rows` | `"shown"` | Every row the grid lists, in order: group rows as written and the rows of expanded groups. `"records"`: the view's rows without group rows, those of collapsed groups too. `"selected"`: the selected records, in the view's order. Pivot and remote grids export `"shown"`. |
 | `columns` | `"shown"` | The shown columns in their order, without columns that have no text; or column ids, hidden columns too. |
 | `headers` | `true` | `true` or `"titles"`: titles after their [headings](#headings) ("Latency, p99"); `"ids"`; `false` for none. |

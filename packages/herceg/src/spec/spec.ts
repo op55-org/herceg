@@ -287,7 +287,13 @@ export interface ChartSpec extends StateSpec {
    * the `locale`; an update replaces them whole.
    */
   messages?: ChartMessages;
-  /** "local" (default), "UTC", or an IANA zone for time axes and labels. @default "local" */
+  /**
+   * The zone of time axes and labels: "local", "UTC", or an IANA zone. Left
+   * out, that of the times drawn: instants are on the reader's clock, times
+   * without a zone (dates, text without an offset) as written, which UTC
+   * keeps. Where a chart draws both, all are in UTC, and it says so.
+   * @default "local"
+   */
   timeZone?: string;
   /**
    * The day weeks start on, for everything on the chart that counts weeks:
@@ -806,10 +812,17 @@ export type ColumnSpec =
   | CategoryColumnSpec
   | GeometryColumnSpec;
 
-/** Epoch milliseconds or ISO 8601 strings; null for missing values. */
+/**
+ * Epoch milliseconds or ISO 8601 strings; null for missing values. Text
+ * without an offset ("2026-01-31", "2026-01-31T09:30") is a time without a
+ * zone, shown as written; text with one, and numbers, are instants, shown
+ * on the reader's clock. A column holds one of the two.
+ */
 export interface TimeColumnSpec {
   type: "time";
   values: readonly (number | string | null)[];
+  /** The numbers are times without a zone too, their parts read in UTC. */
+  naive?: boolean;
 }
 
 /** Element types of binary columns, stored little-endian. */
@@ -833,6 +846,8 @@ export interface BinaryColumnSpec {
   dtype: BinaryType;
   /** @integer @minimum 0 */
   buffer: number;
+  /** Times without a zone, their parts read in UTC, shown as they are; instants otherwise. Only of times. */
+  naive?: boolean;
 }
 
 /**
@@ -880,17 +895,29 @@ export interface GeometryColumnSpec {
  */
 export type CategoryOrder = readonly (string | null)[];
 
+/**
+ * Two ends along times, the first as ISO 8601 text.
+ * @items [{"pattern": "^\\s*(\\d{4}|[+-]\\d{6})(-\\d\\d|\\s*$)", "examples": ["2026-01-02"]}, {}]
+ */
+export type TextFirst = readonly [string, number];
+/**
+ * Two ends along times, the last as ISO 8601 text.
+ * @items [{}, {"pattern": "^\\s*(\\d{4}|[+-]\\d{6})(-\\d\\d|\\s*$)", "examples": ["2026-01-02"]}]
+ */
+export type TextLast = readonly [number, string];
+
 /** Scale and axis options for one position channel. */
 export interface AxisSpec {
   /** Inferred from the data when omitted: time fields get "time". */
   type?: "linear" | "log" | "time";
   /**
-   * Fixed domain: its two ends (epoch milliseconds on time axes), or on an
+   * Fixed domain: its two ends (on time axes epoch milliseconds, or ISO
+   * 8601 text, which without an offset is on the chart's clock), or on an
    * axis of categories, the categories in the order their bands take,
    * each keeping its band whether rows hold it or not; categories the list
    * leaves out follow, in the order they take without it.
    */
-  domain?: readonly [number, number] | CategoryOrder;
+  domain?: readonly [number, number] | TextFirst | TextLast | CategoryOrder;
   /**
    * On an axis of categories, "rows": bands in the order the marks' rows
    * give them, each category where its first row is, each mark's after the
@@ -1026,8 +1053,8 @@ export interface NamedYAxisSpec extends Omit<ChartAxisSpec, "domain" | "order"> 
   name: string;
   /** The side of the plots its axis goes on, outward from the axes there before it. */
   place: { side: "left" | "right" };
-  /** Fixed domain: its two ends (epoch milliseconds on time axes). */
-  domain?: readonly [number, number];
+  /** Fixed domain: its two ends (on time axes epoch milliseconds or ISO 8601 text, as the short forms take). */
+  domain?: readonly [number, number] | TextFirst | TextLast | readonly [string, string];
 }
 
 /** The x axis: an axis whose time may leave out spans of time. */

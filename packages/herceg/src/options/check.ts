@@ -166,6 +166,28 @@ function pathText(path: readonly (string | number)[], { pathName }: Refusal): st
 }
 
 /**
+ * What a chart giving no `timeZone` says once of drawing times on two
+ * clocks (`ChartModel.mixedClocks`): times without a zone, on UTC's, and
+ * instants. It draws both in UTC.
+ */
+export function clockInfo(
+  clocks: readonly (readonly [clock: string, field: string])[],
+): Omit<ChartErrorInfo, "phase"> & { phase: "compile" } {
+  const told = clocks
+    .slice(0, 2)
+    .map(
+      ([clock, field]) =>
+        `${JSON.stringify(field)} has ${clock === "UTC" ? "times without a zone" : "instants"}`,
+    );
+  return {
+    code: "invalid-option",
+    phase: "compile",
+    path: "timeZone",
+    message: `chart timeZone: ${told.join(" and ")}; both are drawn in UTC. Give timeZone: "UTC" to keep that, "local", or an IANA zone`,
+  };
+}
+
+/**
  * What a chart says once of bars of several rows drawn over each other at
  * one place: how many of `mark`, `marks[index]`, and such a place, `value`.
  */

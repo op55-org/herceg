@@ -683,7 +683,8 @@ compiled.displayOf({ table: requests, field: "latency" }).text(66_000); // "1m 6
   rules leave out from that field's, as pivot grids write aggregates; its
   own `false` resets one, and bounds and thresholds are checked once
   merged. `settings` gives the `locale`, the `timeZone` times are written
-  in ("local" by default), a surface's own `format`, which replaces the
+  in (by default the reader's, or for [times without a zone](data.md#times-with-and-without-a-zone)
+  in a table's field, as written), a surface's own `format`, which replaces the
   field's while its mappings and missing text still apply, and the
   surface's own `missing` text and `several` text, for fields whose
   displays give none ("–" and "Several values" by default).

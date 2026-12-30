@@ -507,10 +507,11 @@ export class Navigator {
     // fitted ends draw whole, along y only where x is fitted too.
     const ySet = sources.some(({ axes }) =>
       [...axes].some(
-        ([axis, { plan }]) => axis !== "x" && domainEnds(plan.context?.spec?.domain) !== undefined,
+        ([axis, { plan }]) =>
+          axis !== "x" && domainEnds(plan.context?.spec?.domain, "UTC") !== undefined,
       ),
     );
-    const across = domainEnds(context.spec?.domain) === undefined ? state.reach : 0;
+    const across = domainEnds(context.spec?.domain, "UTC") === undefined ? state.reach : 0;
     const along = ySet ? 0 : across;
     const clip = across > 0 && {
       x: strip.x - across,
@@ -629,7 +630,7 @@ function railPlan(
   shown: readonly [number, number],
   features: CompiledFeatures | undefined,
 ): { rail: AxisPlan; labeled: boolean } {
-  const { type, spec, breaks } = context;
+  const { type, spec, breaks, zone } = context;
   const log = type === "log";
   // As the model finds an unzoomed x domain: no mark is placed along y, so
   // every series counts but rows placed off x, and zero only when the axis
@@ -641,7 +642,7 @@ function railPlan(
     ]),
   );
   if (spec?.zero && !log) data = unionExtent([data, [0, 0]]);
-  const ends = domainEnds(spec?.domain);
+  const ends = domainEnds(spec?.domain, zone);
   let domain = usableDomain(ends ?? data, type);
   if (breaks) domain = breaks.showing(domain, ends !== undefined);
   let full = plan(
@@ -831,7 +832,7 @@ function yScale(
     }),
   );
   const zero = (spec?.zero ?? stands) && !log && data;
-  const ends = domainEnds(spec?.domain);
+  const ends = domainEnds(spec?.domain, x.zone);
   const domain = ends
     ? usableDomain(ends, type)
     : valueDomain(zero ? unionExtent([data, [0, 0]]) : data, type);

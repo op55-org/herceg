@@ -799,7 +799,8 @@ function planAxis3D(
   if (kind === "category") {
     if (spec?.type !== undefined)
       throw new Error(`chart ${name}.type: the axis shows categories; drop "${spec.type}"`);
-    if (domainEnds(spec?.domain)) throw unsuitedDomain(`chart ${name}`, false);
+    if (spec?.domain?.length && !listedCategories(spec.domain))
+      throw unsuitedDomain(`chart ${name}`, false);
     // The categories listed first, in order, then the others as they come.
     // 3D axes have no band for missing categories.
     const index = new Map<string, number>();
@@ -826,12 +827,13 @@ function planAxis3D(
   const type: AxisType = spec?.type ?? (kind === "time" ? "time" : "linear");
   if (type === "time" && kind === "number" && spec?.type === undefined)
     throw new Error(`chart ${name}.type: a time axis needs time fields`);
-  if (listedCategories(spec?.domain)) throw unsuitedDomain(`chart ${name}`, true);
-  const ends = domainEnds(spec?.domain);
+  const zone = config.timeZone ?? "local";
+  const ends = domainEnds(spec?.domain, type === "time" ? zone : undefined);
+  if (spec?.domain && !ends) throw unsuitedDomain(`chart ${name}`, true);
   const context: AxisContext = {
     type,
     spec,
-    zone: config.timeZone ?? "local",
+    zone,
     weekStart: config.weekStart,
     locale: config.locale,
   };

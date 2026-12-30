@@ -13,7 +13,7 @@
 // (`LabelIds`), which stays while the table renumbers its codes. First and
 // last rows are told by their rows' places in the view (`order`).
 
-import { type ColumnInput, category, time } from "./column.ts";
+import { type Clock, type ColumnInput, category, timeOn } from "./column.ts";
 import { addCompensated } from "./compensated.ts";
 import type {
   AggregateResult,
@@ -26,14 +26,15 @@ import { Table, type TableChange } from "./table.ts";
 
 /**
  * An aggregate as levels compute it: `field` is the index of its values
- * among those read, -1 for none; `kind`, its results'; `labels`, for a
- * category field, its labels by id.
+ * among those read, -1 for none; `kind`, its results'; `clock`, that of a
+ * time field now; `labels`, for a category field, its labels by id.
  */
 export interface LevelAggregate {
   readonly name: string;
   readonly op: GroupOp;
   readonly field: number;
   readonly kind: "number" | "time" | "category";
+  readonly clock: () => Clock | undefined;
   readonly labels: readonly string[] | null;
 }
 
@@ -103,6 +104,7 @@ export function checkAggregates(
         op,
         field: index,
         kind: KEEPS_KIND.includes(op) ? (kind as "number" | "time" | "category") : "number",
+        clock: () => (field === undefined ? undefined : source.clock(field)),
         labels: index < 0 ? null : (labels[index]?.labels ?? null),
       };
     }),
@@ -751,9 +753,9 @@ export class GroupLevel {
     return labels ? (Number.isNaN(result) ? null : labels[result]!) : result;
   }
 
-  /** Aggregate `k` of groups `from` to `to` as a column, tagged with its kind for a new table. */
+  /** Aggregate `k` of groups `from` to `to` as a column: times on their field's clock, labels tagged for a new table. */
   column(k: number, from: number, to: number, tagged: boolean): ColumnInput {
-    const { kind, labels } = this.aggregates[k]!;
+    const { kind, clock, labels } = this.aggregates[k]!;
     if (labels) {
       const values = Array.from(
         { length: to - from },
@@ -763,7 +765,7 @@ export class GroupLevel {
     }
     const values = new Float64Array(to - from);
     for (let group = from; group < to; group++) values[group - from] = this.result(k, group);
-    return tagged && kind === "time" ? time(values) : values;
+    return kind === "time" ? timeOn(clock(), values) : values;
   }
 
   /** Gives the ids aggregates of field `field` hold new ones (see `LabelIds.compact`). */

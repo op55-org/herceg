@@ -141,6 +141,7 @@ function deferred(source: Column, nx: number, ny: number, across: boolean): Colu
   const column = {
     kind: source.kind,
     owned: true,
+    ...(source.kind === "time" && { clock: source.clock }),
     ...(source.kind === "category" && {
       dictionary: (source as CategoryColumn).dictionary,
       given: (source as CategoryColumn).given,

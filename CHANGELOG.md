@@ -64,7 +64,10 @@ as a portable JSON spec. Custom drawing code stays in the application.
   streaming appends, rolling windows, derived tables, row views, and
   selections shared by charts and grids. Groups, totals, and pivots
   distinguish missing results from multiple values and preserve field
-  kinds for `first`, `last`, `min`, `max`, and `only`. Expressions can
+  kinds for `first`, `last`, `min`, `max`, and `only`.
+  [Times without a zone](docs/guide/data.md#times-with-and-without-a-zone)
+  (dates, text without an offset, Python's naive datetimes) read as written
+  everywhere, and instants on the reader's clock. Expressions can
   [group times into calendar buckets](docs/guide/grids.md#remote-grids).
 - **Layout.** [Small multiples, subplots, insets, and alignment groups](docs/guide/layout.md),
   wrapped titles, and [named value axes](docs/guide/axes-and-legends.md#more-value-axes)

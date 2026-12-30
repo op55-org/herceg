@@ -19,13 +19,14 @@ import { binEdges, binOf, checkBins, evenBinOf, evenStep, finiteRange, NO_BINS }
 import { bisect } from "./bisect.ts";
 import {
   type CategoryColumn,
+  type Clock,
   type ColumnInput,
   createCategory,
   encode,
   encodedCategory,
   type FieldKind,
   type NumericArray,
-  time,
+  timeOn,
 } from "./column.ts";
 import { type DerivedEntry, setContributors } from "./contributor-records.ts";
 import { type Expr, expressionOf, type KindOf } from "./expr.ts";
@@ -56,7 +57,7 @@ import {
  * and share their source's shapes.
  */
 type Column =
-  | { kind: "number" | "time"; values: NumericArray; owned: boolean }
+  | { kind: "number" | "time"; values: NumericArray; owned: boolean; clock?: Clock | undefined }
   | { kind: "category"; codes: Int32Array; dictionary: readonly string[]; owned: boolean }
   | { kind: "geometry"; codes: Int32Array; set: GeometrySet; owned: boolean };
 
@@ -81,6 +82,11 @@ export class Rows implements Fields {
   }
   kind(name: string) {
     return this.#column(name).kind;
+  }
+  /** A time field's clock (see `Table.clock`). */
+  clock(name: string): Clock | undefined {
+    const column = this.#column(name);
+    return column.kind === "time" ? column.clock : undefined;
   }
   numbers(name: string): NumericArray {
     const column = this.#column(name);
@@ -118,7 +124,7 @@ export class Rows implements Fields {
       } else {
         const values = new Float64Array(n);
         for (let i = 0; i < n; i++) values[i] = column.values[indexes[i]!]!;
-        columns.set(name, { kind: column.kind, values, owned: true });
+        columns.set(name, { ...column, values, owned: true });
       }
     }
     let ids: Float64Array | undefined;
@@ -158,7 +164,8 @@ function rowsOf(source: Table, from: number, to: number): Rows {
       const { codes, set } = source.geometries(name);
       columns.set(name, { kind, codes: codes.subarray(from, to), set, owned: false });
     } else {
-      columns.set(name, { kind, values: source.numbers(name).subarray(from, to), owned: false });
+      const values = source.numbers(name).subarray(from, to);
+      columns.set(name, { kind, values, owned: false, clock: source.clock(name) });
     }
   }
   const ids = new Float64Array(n);
@@ -301,8 +308,9 @@ function bin(
     starts[i] = place.startOf(k, value);
     if (ends) ends[i] = place.endOf(k, value);
   }
-  const binned = rows.with(name, { kind, values: starts, owned: true });
-  return ends ? binned.with(step.end!, { kind, values: ends, owned: true }) : binned;
+  const clock = rows.clock(step.bin);
+  const binned = rows.with(name, { kind, values: starts, owned: true, clock });
+  return ends ? binned.with(step.end!, { kind, values: ends, owned: true, clock }) : binned;
 }
 
 /** Where bins put values (see `binsOf`). */
@@ -535,7 +543,12 @@ function aggregate(
     // Arrays kept to add to may have room for more groups.
     const out = aggregateOp(op, values, group, groups, running).subarray(0, groups);
     const time = field !== undefined && KEEPS_KIND.has(op) && rows.kind(field) === "time";
-    columns.set(as, { kind: time ? "time" : "number", values: out, owned: !kept });
+    columns.set(as, {
+      kind: time ? "time" : "number",
+      values: out,
+      owned: !kept,
+      clock: time ? rows.clock(field) : undefined,
+    });
   };
   // Grouping fields keep the value of each group's first row.
   by.forEach((field, k) => {
@@ -735,7 +748,7 @@ function rolling(
     const start = by.length === 0 ? number : 0;
     for (const list of members) rollingOp(spec.op, values, list, size, start, result);
     const kind = KEEPS_KIND.has(spec.op) && rows.kind(spec.field) === "time" ? "time" : "number";
-    out = out.with(spec.as, { kind, values: result, owned: true });
+    out = out.with(spec.as, { kind, values: result, owned: true, clock: rows.clock(spec.field) });
   }
   return trace ? new Rows(out.length, out.columns, counting(out.length)) : out;
 }
@@ -914,7 +927,7 @@ function inputsOf(rows: Rows): Record<string, ColumnInput> {
       inputs[name] = geometryOf(column.set, column.owned ? column.codes : column.codes.slice());
     } else {
       const values = column.owned ? column.values : column.values.slice();
-      inputs[name] = column.kind === "time" ? time(values) : values;
+      inputs[name] = column.kind === "time" ? timeOn(column.clock, values) : values;
     }
   }
   return inputs;
@@ -1550,8 +1563,8 @@ export function deriveTable(
 }
 
 /** Rows as a batch for `Table.append`: categories as their labels, geometries as codes. */
-function batchOf(rows: Rows): Record<string, ArrayLike<unknown>> {
-  const batch: Record<string, ArrayLike<unknown>> = Object.create(null);
+function batchOf(rows: Rows): Record<string, ColumnInput> {
+  const batch: Record<string, ColumnInput> = Object.create(null);
   for (const [name, column] of rows.columns) {
     if (column.kind === "category") {
       batch[name] = Array.from(column.codes, (code) =>
@@ -1560,7 +1573,8 @@ function batchOf(rows: Rows): Record<string, ArrayLike<unknown>> {
     } else if (column.kind === "geometry") {
       batch[name] = column.owned ? column.codes : column.codes.slice();
     } else {
-      batch[name] = column.owned ? column.values : column.values.slice();
+      const values = column.owned ? column.values : column.values.slice();
+      batch[name] = column.kind === "time" ? timeOn(column.clock, values) : values;
     }
   }
   return batch;

@@ -13,7 +13,7 @@ import type { Expression } from "../data/expression.ts";
 import { type GroupKey, groupId, groupRows, type RowGroups } from "../data/groups.ts";
 import { keyComparator, positions, type SortKey } from "../data/order.ts";
 import { type RowView, rowView } from "../data/row-view.ts";
-import type { Schema, Table } from "../data/table.ts";
+import type { Schema, Table, TimeField } from "../data/table.ts";
 import { rowTotals } from "../data/totals.ts";
 import { missingValue } from "../fields/values.ts";
 import { type GroupLevel, groupLevels, holdsKey } from "./group-keys.ts";
@@ -197,12 +197,17 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
       this.#reducers.set(declared.name, { kind: declared.kind, reduce });
       return Object.freeze(declared) as GridNamedAggregate;
     });
+    const times = Object.keys(fields).filter((field) => fields[field] === "time");
     this.schema = Object.freeze({
       source: options.name ?? "memory",
       version: "1",
       fields: Object.freeze(fields) as unknown as Readonly<S>,
       key: key as (keyof S & string) | null,
       ...(aggregates.length > 0 && { aggregates: Object.freeze(aggregates) }),
+      // Read as asked: a field without values yet says at its first.
+      get naive() {
+        return times.filter((field) => table.clock(field as never) === "UTC") as TimeField<S>[];
+      },
     });
     const latency = options.latency ?? 0;
     this.#latency = typeof latency === "number" ? () => latency : latency;

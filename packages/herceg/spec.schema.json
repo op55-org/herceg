@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:herceg:spec:1",
   "title": "Herceg chart spec",
-  "description": "A chart as herceg's portable spec writes it (version 1): what Python's Chart.to_spec() writes, and loadSpec and validateSpec read. Generated from the spec's TypeScript types by scripts/generate-spec-schema.mjs.\n\nvalidateSpec and loadSpec also check what this schema cannot say:\n- Fields name columns of the table an option reads, of the kind it needs: numbers, times, categories, or geometry (dodged, jittered, and swarmed points, dodged lines, packed and dodged segments, and widths as shares of a band need a category position; a tree's color is a field of its path; tooltips of items that summarize rows read the fields those items group by), and the values a channel takes as they are (a scale of type identity) are what the channel takes.\n- A string that may be a field or a constant (a color, a shape) names exactly one of them: a field of the table, or a color or shape that is no field.\n- A mark's stack.groupBy, encode.color.seriesPart, seriesPart name parts, and pairNames read the pairs of several value fields and a series field, and need both (pairNames name pairs of the mark's own value fields); what is read once per series (a style map's field, a legend entry's field) does not change within one.\n- Names refer to what the spec declares: a mark's data, a derived table's source, and a table's origin to a table of data (which a mark of a spec of several tables names); a panel to one of panels; a scale to x, y, yRight, or one of scales, of the kind the option needs; a mark to a mark's id, and a legend's include and exclude to a channel the mark draws a key or entries by; a colorbar to a color scale of the chart's marks; a view's or visibility's axis and panels to the chart's; a buffer to one delivered with the spec.\n- Rules and regions at a field's thresholds need the chart's fields to give that field thresholds, in a table the chart's marks read.\n- Tables hold what their columns' types say, and what counts their rows agrees with them: columns are of one length; times are epoch milliseconds or ISO 8601 times; category codes lie within their dictionary; geometry is nested as GeoArrow nests it (offsets start at 0, ascend, and end at the count of what they divide), at longitudes within ±540 and latitudes within ±90 degrees; a selection's rows are positions among its table's; and a dendrogram labels one leaf more than it has merges.\n- A layout's cells lie within its rows and columns and do not overlap, and every panel is placed once.\n- A log color ramp's colorDomain, colorMidpoint, and a contour's thresholds are above zero, and its color field holds numbers.\n- Ranges ascend (domains, colorDomain, radiusRange, a view's extent, a gauge's and a field display's min and max, a fit box's south and north, a time break's from and to, a value mapping's between), as do bin edges, thresholds, and a gauge's bands within its range.\n- Options of a kind of chart need its marks: projection geographic marks; z, camera, and boxAspect 3D marks, whose box takes no zIndex or padding, and whose axes take a count of ticks, Intl formats, and categories in a listed order, not the rows'; drillRoot a tree; a chart's or a panel's drag a graph.\n- Options that go together or exclude each other beyond the forms here: text at a place or following a mark, once; a radar's category and value, or its fields; a funnel's color only its category; dodging with neither bands nor stacks; a contour's lines or bands, and two thresholds a band; a band's labels along one of its edges; itemKey with data; a rule in the legend with a label; a dragged rule at a value; a graph's node fields, and the fields its nodeTooltip reads, with a nodes table, and what its nodes' links bring in and take out in a directed one; color options of a map with a number color field; a facet's field, or row and column; an operation's field; a range's two ends (an area's, an error bar's) placed alike; a segment's x or y a pair of fields, from one place to another; a label's leader only where labels move (overlap \"move\"); points' outline (stroke, strokeWidth) of one value; an option given once, not also through encode; series' names (series: true) only for channels that read them; a list of channels' entries only up to the first that always gives an output; a series label's attachment, side, and edge only where it does not follow its series; several value fields only along the mark's direction (several x fields with orient \"y\"); a label's content that writes its value or names its series only where the label has one; an axis' side along its axis (top or bottom for x, left or right for y), once among the guides and the short form's place; a stack's inside-out order only for shares or a stream; a rule's labels outside the plot only at its start or end, and their room only where the rule is horizontal; ticks' fiscal years only by months or years, and their anchor only by elapsed time; a clickable rule's table only with where, and only a network's, whose where needs one; a histogram's shrink and outline only for bars. A legend chooses either room or maxShare. A label's overlapGroup needs a nonempty name.\n- Colors are CSS colors (hex, rgb(), hsl(), var(), or names), a colors option names a known scheme, and color ramps (a theme's sequential and diverging, a scale's range of colors) are hex or rgb() colors, or \"transparent\"; a surface's are opaque.\n- Conditions (filter, where) give true or false, and each operator takes the number and kinds of operands it reads ([\"field\", name], numbers for \"+\"). The bucket operator takes a calendar unit, such as \"day\".\n- A scale of scales named other than x, y, or yRight gives its type. Its axis guide needs a place.\n- A mark's axis names a value axis the chart has: \"left\", \"right\", or a name of its yAxes. Those names are their own (not x, y, yRight, y_right, left, or right, not declared twice, and no scale's of scales), subplots' yAxes name declared ones, one value axis of a panel draws its grid lines, and a chart of layout marks (pies, trees, networks) has no yAxes. A mark using a named value axis as its y scale also names it in axis.\n- locale is a language tag, and timeZone a time zone, the JavaScript engine knows, and Intl's options (digits, currencies, units, calendars, numbering systems) are what its Intl takes.\n- A message holds each place its English text has ({name}, {count}), and no other.\n- Number patterns (\",.2f\") and time intervals (\"6 hours\") are written as herceg reads them; a break's dates (\"YYYY-MM-DD\") are days of the calendar, \"24:00\" ends its hours but starts none, and its weekdays and hours leave time to show (not every day, not a span of no time or of a whole day).\n- Options of a kind of value need values of that kind, which the data decides: times (time formats and intervals, a finest calendar unit, breaks and seams, and a line's gaps and breaks of time) a time axis, and numbers (number formats, steps, a finest step, and tick values) a linear one, or a tree's labels, which write numbers.\n- Charts are large enough for what they hold: a scale's padding in pixels leaves room in its plot, an axis' room holds its tick marks, a facet's panels and a layout's tracks fit its chart, and static exports (SVG, PNG, PDF) lay out at most 16384 pixels a side and draw no selection.\n- A position scale's domain lists categories on an axis of categories alone, and gives two ends on the others: herceg refuses categories on an axis of numbers or times (marks placing numbers there, a heatmap banding numbers, a 3D chart's z, a scale of the chart's own, which gives its type), two ends on an axis of categories, and subplots listing the same categories in two orders; and the rows' order (order: \"rows\") is the band order as a listed domain is, so herceg refuses both on one axis, or one on x and the other on scales.x. A waterfall carries its balances in chart band order, so its position axis refuses rows order in panels with scales of their own.\n- A hexbin's grid fits: its bins make at most 32,768 candidate cells ((x + 1)(y + 1) + x y), and its extent is one numbers can split into hexagons, reaching no number too large to hold, with corners numbers keep apart.\n- A basemap's addresses (its tiles, darkTiles, and attribution url) are http:// or https:// addresses with a host, or paths starting with one /, without credentials, spaces, control characters, backslashes, or #; tile addresses hold {z}, {x}, and {y}, and subdomains are given exactly when a tile address starts its host with {s}. Tiles need a map layer in Web Mercator, nonblank credit text, a maxZoom at least as large as minZoom, and a fitMaxZoom between the two.\n\nThis schema refuses what validateSpec takes in:\n- A 2D histogram's axis: its type has none, and validateSpec takes \"left\", where it draws anyway.\n- Intl's options, which herceg hands to Intl as given: the schema takes the values their TypeScript types name, while herceg checks only their kind, and a format leaves out what it does not read (a date's options in a number's).\n- A 3D mark's zIndex of 0, the default, which its type leaves out and validateSpec takes.\n- An expression's operators, which herceg checks as it draws: where a mark does not read the option holding the expression (a region's encode.color beside its fill), it takes an operator the schema does not name. Static exports also leave the where expressions of clickable rules to the interactive chart.",
+  "description": "A chart as herceg's portable spec writes it (version 1): what Python's Chart.to_spec() writes, and loadSpec and validateSpec read. Generated from the spec's TypeScript types by scripts/generate-spec-schema.mjs.\n\nvalidateSpec and loadSpec also check what this schema cannot say:\n- Fields name columns of the table an option reads, of the kind it needs: numbers, times, categories, or geometry (dodged, jittered, and swarmed points, dodged lines, packed and dodged segments, and widths as shares of a band need a category position; a tree's color is a field of its path; tooltips of items that summarize rows read the fields those items group by), and the values a channel takes as they are (a scale of type identity) are what the channel takes.\n- A string that may be a field or a constant (a color, a shape) names exactly one of them: a field of the table, or a color or shape that is no field.\n- A mark's stack.groupBy, encode.color.seriesPart, seriesPart name parts, and pairNames read the pairs of several value fields and a series field, and need both (pairNames name pairs of the mark's own value fields); what is read once per series (a style map's field, a legend entry's field) does not change within one.\n- Names refer to what the spec declares: a mark's data, a derived table's source, and a table's origin to a table of data (which a mark of a spec of several tables names); a panel to one of panels; a scale to x, y, yRight, or one of scales, of the kind the option needs; a mark to a mark's id, and a legend's include and exclude to a channel the mark draws a key or entries by; a colorbar to a color scale of the chart's marks; a view's or visibility's axis and panels to the chart's; a buffer to one delivered with the spec.\n- Rules and regions at a field's thresholds need the chart's fields to give that field thresholds, in a table the chart's marks read.\n- Tables hold what their columns' types say, and what counts their rows agrees with them: columns are of one length; times are epoch milliseconds or ISO 8601 times, a column's all instants or all without a zone; category codes lie within their dictionary; geometry is nested as GeoArrow nests it (offsets start at 0, ascend, and end at the count of what they divide), at longitudes within ±540 and latitudes within ±90 degrees; a selection's rows are positions among its table's; and a dendrogram labels one leaf more than it has merges.\n- A layout's cells lie within its rows and columns and do not overlap, and every panel is placed once.\n- A log color ramp's colorDomain, colorMidpoint, and a contour's thresholds are above zero, and its color field holds numbers.\n- Ranges ascend (domains, colorDomain, radiusRange, a view's extent, a gauge's and a field display's min and max, a fit box's south and north, a time break's from and to, a value mapping's between), as do bin edges, thresholds, and a gauge's bands within its range.\n- Options of a kind of chart need its marks: projection geographic marks; z, camera, and boxAspect 3D marks, whose box takes no zIndex or padding, and whose axes take a count of ticks, Intl formats, and categories in a listed order, not the rows'; drillRoot a tree; a chart's or a panel's drag a graph.\n- Options that go together or exclude each other beyond the forms here: text at a place or following a mark, once; a radar's category and value, or its fields; a funnel's color only its category; dodging with neither bands nor stacks; a contour's lines or bands, and two thresholds a band; a band's labels along one of its edges; itemKey with data; a rule in the legend with a label; a dragged rule at a value; a graph's node fields, and the fields its nodeTooltip reads, with a nodes table, and what its nodes' links bring in and take out in a directed one; color options of a map with a number color field; a facet's field, or row and column; an operation's field; a range's two ends (an area's, an error bar's) placed alike; a segment's x or y a pair of fields, from one place to another; a label's leader only where labels move (overlap \"move\"); points' outline (stroke, strokeWidth) of one value; an option given once, not also through encode; series' names (series: true) only for channels that read them; a list of channels' entries only up to the first that always gives an output; a series label's attachment, side, and edge only where it does not follow its series; several value fields only along the mark's direction (several x fields with orient \"y\"); a label's content that writes its value or names its series only where the label has one; an axis' side along its axis (top or bottom for x, left or right for y), once among the guides and the short form's place; a stack's inside-out order only for shares or a stream; a rule's labels outside the plot only at its start or end, and their room only where the rule is horizontal; ticks' fiscal years only by months or years, and their anchor only by elapsed time; a clickable rule's table only with where, and only a network's, whose where needs one; a histogram's shrink and outline only for bars. A legend chooses either room or maxShare. A label's overlapGroup needs a nonempty name.\n- Colors are CSS colors (hex, rgb(), hsl(), var(), or names), a colors option names a known scheme, and color ramps (a theme's sequential and diverging, a scale's range of colors) are hex or rgb() colors, or \"transparent\"; a surface's are opaque.\n- Conditions (filter, where) give true or false, and each operator takes the number and kinds of operands it reads ([\"field\", name], numbers for \"+\"). The bucket operator takes a calendar unit, such as \"day\".\n- A scale of scales named other than x, y, or yRight gives its type. Its axis guide needs a place.\n- A mark's axis names a value axis the chart has: \"left\", \"right\", or a name of its yAxes. Those names are their own (not x, y, yRight, y_right, left, or right, not declared twice, and no scale's of scales), subplots' yAxes name declared ones, one value axis of a panel draws its grid lines, and a chart of layout marks (pies, trees, networks) has no yAxes. A mark using a named value axis as its y scale also names it in axis.\n- locale is a language tag, and timeZone a time zone, the JavaScript engine knows, and Intl's options (digits, currencies, units, calendars, numbering systems) are what its Intl takes.\n- A message holds each place its English text has ({name}, {count}), and no other.\n- Number patterns (\",.2f\") and time intervals (\"6 hours\") are written as herceg reads them; a break's dates (\"YYYY-MM-DD\") are days of the calendar, \"24:00\" ends its hours but starts none, and its weekdays and hours leave time to show (not every day, not a span of no time or of a whole day).\n- Options of a kind of value need values of that kind, which the data decides: times (time formats and intervals, a finest calendar unit, breaks and seams, and a line's gaps and breaks of time) a time axis, and numbers (number formats, steps, a finest step, and tick values) a linear one, or a tree's labels, which write numbers.\n- Charts are large enough for what they hold: a scale's padding in pixels leaves room in its plot, an axis' room holds its tick marks, a facet's panels and a layout's tracks fit its chart, and static exports (SVG, PNG, PDF) lay out at most 16384 pixels a side and draw no selection.\n- A position scale's domain lists categories on an axis of categories alone, and gives two ends on the others: herceg refuses categories on an axis of numbers or times (marks placing numbers there, a heatmap banding numbers, a 3D chart's z, a scale of the chart's own, which gives its type), two ends on an axis of categories, and subplots listing the same categories in two orders; and the rows' order (order: \"rows\") is the band order as a listed domain is, so herceg refuses both on one axis, or one on x and the other on scales.x. A waterfall carries its balances in chart band order, so its position axis refuses rows order in panels with scales of their own.\n- A hexbin's grid fits: its bins make at most 32,768 candidate cells ((x + 1)(y + 1) + x y), and its extent is one numbers can split into hexagons, reaching no number too large to hold, with corners numbers keep apart.\n- A basemap's addresses (its tiles, darkTiles, and attribution url) are http:// or https:// addresses with a host, or paths starting with one /, without credentials, spaces, control characters, backslashes, or #; tile addresses hold {z}, {x}, and {y}, and subdomains are given exactly when a tile address starts its host with {s}. Tiles need a map layer in Web Mercator, nonblank credit text, a maxZoom at least as large as minZoom, and a fitMaxZoom between the two.\n\nThis schema refuses what validateSpec takes in:\n- A 2D histogram's axis: its type has none, and validateSpec takes \"left\", where it draws anyway.\n- Intl's options, which herceg hands to Intl as given: the schema takes the values their TypeScript types name, while herceg checks only their kind, and a format leaves out what it does not read (a date's options in a number's).\n- A 3D mark's zIndex of 0, the default, which its type leaves out and validateSpec takes.\n- An expression's operators, which herceg checks as it draws: where a mark does not read the option holding the expression (a region's encode.color beside its fill), it takes an operator the schema does not name. Static exports also leave the where expressions of clickable rules to the interactive chart.",
   "$ref": "#/$defs/ChartSpec",
   "$defs": {
     "AggregateOp": {
@@ -1097,7 +1097,12 @@
       "properties": {
         "type": { "title": "Type", "type": "string", "enum": ["number", "time"] },
         "dtype": { "title": "Dtype", "$ref": "#/$defs/BinaryType" },
-        "buffer": { "title": "Buffer", "type": "integer", "minimum": 0 }
+        "buffer": { "title": "Buffer", "type": "integer", "minimum": 0 },
+        "naive": {
+          "title": "Naive",
+          "description": "Times without a zone, their parts read in UTC, shown as they are; instants otherwise. Only of times.",
+          "type": "boolean"
+        }
       },
       "required": ["type", "dtype", "buffer"],
       "additionalProperties": false
@@ -2567,7 +2572,7 @@
         },
         "domain": {
           "title": "Domain",
-          "description": "Fixed domain: its two ends (epoch milliseconds on time axes), or on an axis of categories, the categories in the order their bands take, each keeping its band whether rows hold it or not; categories the list leaves out follow, in the order they take without it.",
+          "description": "Fixed domain: its two ends (on time axes epoch milliseconds, or ISO 8601 text, which without an offset is on the chart's clock), or on an axis of categories, the categories in the order their bands take, each keeping its band whether rows hold it or not; categories the list leaves out follow, in the order they take without it.",
           "anyOf": [
             {
               "type": "array",
@@ -2575,6 +2580,8 @@
               "items": false,
               "minItems": 2
             },
+            { "$ref": "#/$defs/TextFirst" },
+            { "$ref": "#/$defs/TextLast" },
             { "$ref": "#/$defs/CategoryOrder" }
           ]
         },
@@ -3346,7 +3353,7 @@
         },
         "timeZone": {
           "title": "Time zone",
-          "description": "\"local\" (default), \"UTC\", or an IANA zone for time axes and labels.",
+          "description": "The zone of time axes and labels: \"local\", \"UTC\", or an IANA zone. Left out, that of the times drawn: instants are on the reader's clock, times without a zone (dates, text without an offset) as written, which UTC keeps. Where a chart draws both, all are in UTC, and it says so.",
           "type": "string",
           "default": "local"
         },
@@ -3380,7 +3387,7 @@
             },
             "domain": {
               "title": "Domain",
-              "description": "Fixed domain: its two ends (epoch milliseconds on time axes), or on an axis of categories, the categories in the order their bands take, each keeping its band whether rows hold it or not; categories the list leaves out follow, in the order they take without it.",
+              "description": "Fixed domain: its two ends (on time axes epoch milliseconds, or ISO 8601 text, which without an offset is on the chart's clock), or on an axis of categories, the categories in the order their bands take, each keeping its band whether rows hold it or not; categories the list leaves out follow, in the order they take without it.",
               "anyOf": [
                 {
                   "type": "array",
@@ -3388,6 +3395,8 @@
                   "items": false,
                   "minItems": 2
                 },
+                { "$ref": "#/$defs/TextFirst" },
+                { "$ref": "#/$defs/TextLast" },
                 { "$ref": "#/$defs/CategoryOrder" }
               ]
             },
@@ -3829,7 +3838,7 @@
       "additionalProperties": false
     },
     "Coordinate": {
-      "description": "A place along one axis. `data` is a value on a scale (a number, a time in epoch milliseconds, or a category's value); `field` reads each row's value; `fraction` is a share of a frame, 0 at its left or bottom and 1 at its right or top, as in plots; `px` counts pixels from a frame's left or top edge, down for y, as on screens. A fraction or pixel count may be each row's value of a number field (`{ fraction: { field } }`), and shares outside 0 to 1 are places beyond the frame, which clipping decides about. `scale` names the scale of `data` and `field`: \"x\", \"y\", \"yRight\", or a position scale of the chart's `scales` with no axis of its own (by default the axis' own). `frame` is the box of `fraction` and `px` (\"plot\" by default). `offset` moves the result by that many pixels, right for x and down for y. Only `data` and `field` count toward a scale's domain.",
+      "description": "A place along one axis. `data` is a value on a scale (a number, a time in epoch milliseconds or, for annotations, as ISO 8601 text, which without an offset is on the chart's clock, or a category's value); `field` reads each row's value; `fraction` is a share of a frame, 0 at its left or bottom and 1 at its right or top, as in plots; `px` counts pixels from a frame's left or top edge, down for y, as on screens. A fraction or pixel count may be each row's value of a number field (`{ fraction: { field } }`), and shares outside 0 to 1 are places beyond the frame, which clipping decides about. `scale` names the scale of `data` and `field`: \"x\", \"y\", \"yRight\", or a position scale of the chart's `scales` with no axis of its own (by default the axis' own). `frame` is the box of `fraction` and `px` (\"plot\" by default). `offset` moves the result by that many pixels, right for x and down for y. Only `data` and `field` count toward a scale's domain.",
       "type": "object",
       "properties": {
         "data": { "title": "Data", "anyOf": [{ "type": "number" }, { "type": "string" }] },
@@ -7601,11 +7610,23 @@
         },
         "domain": {
           "title": "Domain",
-          "description": "Fixed domain: its two ends (epoch milliseconds on time axes).",
-          "type": "array",
-          "prefixItems": [{ "type": "number" }, { "type": "number" }],
-          "items": false,
-          "minItems": 2
+          "description": "Fixed domain: its two ends (on time axes epoch milliseconds or ISO 8601 text, as the short forms take).",
+          "anyOf": [
+            {
+              "type": "array",
+              "prefixItems": [{ "type": "number" }, { "type": "number" }],
+              "items": false,
+              "minItems": 2
+            },
+            { "$ref": "#/$defs/TextFirst" },
+            { "$ref": "#/$defs/TextLast" },
+            {
+              "type": "array",
+              "prefixItems": [{ "type": "string" }, { "type": "string" }],
+              "items": false,
+              "minItems": 2
+            }
+          ]
         },
         "type": {
           "title": "Type",
@@ -8031,7 +8052,7 @@
         },
         "domain": {
           "title": "Domain",
-          "description": "Fixed domain: its two ends (epoch milliseconds on time axes), or on an axis of categories, the categories in the order their bands take, each keeping its band whether rows hold it or not; categories the list leaves out follow, in the order they take without it.",
+          "description": "Fixed domain: its two ends (on time axes epoch milliseconds, or ISO 8601 text, which without an offset is on the chart's clock), or on an axis of categories, the categories in the order their bands take, each keeping its band whether rows hold it or not; categories the list leaves out follow, in the order they take without it.",
           "anyOf": [
             {
               "type": "array",
@@ -8039,6 +8060,8 @@
               "items": false,
               "minItems": 2
             },
+            { "$ref": "#/$defs/TextFirst" },
+            { "$ref": "#/$defs/TextLast" },
             { "$ref": "#/$defs/CategoryOrder" }
           ]
         },
@@ -10021,7 +10044,7 @@
         },
         "domain": {
           "title": "Domain",
-          "description": "Fixed domain: its two ends (epoch milliseconds for times), or for x and y, the categories of an axis of categories in their bands' order (see the short forms).",
+          "description": "Fixed domain: its two ends (for times epoch milliseconds or ISO 8601 text, as the short forms take), or for x and y, the categories of an axis of categories in their bands' order (see the short forms).",
           "anyOf": [
             {
               "type": "array",
@@ -10029,6 +10052,8 @@
               "items": false,
               "minItems": 2
             },
+            { "$ref": "#/$defs/TextFirst" },
+            { "$ref": "#/$defs/TextLast" },
             { "$ref": "#/$defs/CategoryOrder" }
           ]
         },
@@ -11243,6 +11268,20 @@
       "required": ["fill"],
       "additionalProperties": false
     },
+    "TextFirst": {
+      "description": "Two ends along times, the first as ISO 8601 text.",
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "pattern": "^\\s*(\\d{4}|[+-]\\d{6})(-\\d\\d|\\s*$)",
+          "examples": ["2026-01-02"]
+        },
+        { "type": "number" }
+      ],
+      "items": false,
+      "minItems": 2
+    },
     "TextLabelSpec": {
       "description": "Text's label: its text (`LabelTextSpec`), kept apart from others as its layout says (`LabelLayoutSpec`). Text at a place is drawn there, where \"move\" may move it around its point, and keeps apart from the labels of its `overlapGroup` (by default, the panel's labels naming none); text following a series (`from`) is placed as series' labels are (`place`: outside the plot, keeping room or not, in a `room` of its own where given, and its offset), and takes no group.",
       "type": "object",
@@ -11270,6 +11309,20 @@
         }
       ],
       "additionalProperties": false
+    },
+    "TextLast": {
+      "description": "Two ends along times, the last as ISO 8601 text.",
+      "type": "array",
+      "prefixItems": [
+        { "type": "number" },
+        {
+          "type": "string",
+          "pattern": "^\\s*(\\d{4}|[+-]\\d{6})(-\\d\\d|\\s*$)",
+          "examples": ["2026-01-02"]
+        }
+      ],
+      "items": false,
+      "minItems": 2
     },
     "TextSpec": {
       "description": "Text at a place (`at`, or `x` and `y`): constant `label` text, or each row's `label.field`. Labels are drawn above the data, left out when their place is outside the plot, and kept inside the chart unless `clip` says otherwise.",
@@ -11832,7 +11885,7 @@
       "additionalProperties": false
     },
     "TimeColumnSpec": {
-      "description": "Epoch milliseconds or ISO 8601 strings; null for missing values.",
+      "description": "Epoch milliseconds or ISO 8601 strings; null for missing values. Text without an offset (\"2026-01-31\", \"2026-01-31T09:30\") is a time without a zone, shown as written; text with one, and numbers, are instants, shown on the reader's clock. A column holds one of the two.",
       "type": "object",
       "properties": {
         "type": { "title": "Type", "const": "time" },
@@ -11840,6 +11893,11 @@
           "title": "Values",
           "type": "array",
           "items": { "anyOf": [{ "type": "null" }, { "type": "string" }, { "type": "number" }] }
+        },
+        "naive": {
+          "title": "Naive",
+          "description": "The numbers are times without a zone too, their parts read in UTC.",
+          "type": "boolean"
         }
       },
       "required": ["type", "values"],
@@ -13186,7 +13244,7 @@
         },
         "domain": {
           "title": "Domain",
-          "description": "Fixed domain: its two ends (epoch milliseconds on time axes), or on an axis of categories, the categories in the order their bands take, each keeping its band whether rows hold it or not; categories the list leaves out follow, in the order they take without it.",
+          "description": "Fixed domain: its two ends (on time axes epoch milliseconds, or ISO 8601 text, which without an offset is on the chart's clock), or on an axis of categories, the categories in the order their bands take, each keeping its band whether rows hold it or not; categories the list leaves out follow, in the order they take without it.",
           "anyOf": [
             {
               "type": "array",
@@ -13194,6 +13252,8 @@
               "items": false,
               "minItems": 2
             },
+            { "$ref": "#/$defs/TextFirst" },
+            { "$ref": "#/$defs/TextLast" },
             { "$ref": "#/$defs/CategoryOrder" }
           ]
         },
@@ -13296,7 +13356,7 @@
         },
         "domain": {
           "title": "Domain",
-          "description": "Fixed domain: its two ends (epoch milliseconds on time axes), or on an axis of categories, the categories in the order their bands take, each keeping its band whether rows hold it or not; categories the list leaves out follow, in the order they take without it.",
+          "description": "Fixed domain: its two ends (on time axes epoch milliseconds, or ISO 8601 text, which without an offset is on the chart's clock), or on an axis of categories, the categories in the order their bands take, each keeping its band whether rows hold it or not; categories the list leaves out follow, in the order they take without it.",
           "anyOf": [
             {
               "type": "array",
@@ -13304,6 +13364,8 @@
               "items": false,
               "minItems": 2
             },
+            { "$ref": "#/$defs/TextFirst" },
+            { "$ref": "#/$defs/TextLast" },
             { "$ref": "#/$defs/CategoryOrder" }
           ]
         },

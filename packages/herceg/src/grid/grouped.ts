@@ -16,6 +16,7 @@ import type { CellFieldKind } from "./cells.ts";
 import {
   aggregateWriter,
   type CellValue,
+  clocked,
   EMPTY_CELL,
   type FormatSettings,
   keyFormatter,
@@ -210,7 +211,7 @@ export function headerTexts(
     if (!aggregate) return () => "";
     const { name, op, field } = aggregate;
     const kind = groups.table.kind(name) as "number" | "time" | "category";
-    const format = aggregateWriter(column, op, field, kind, settings);
+    const format = aggregateWriter(column, op, field, kind, clocked(settings, groups.table, name));
     return (group, depth) =>
       resultText(resultCell(groups.result(group, name, depth), kind), column.content, format);
   });
@@ -228,14 +229,36 @@ export function groupCell(
   column: PlacedColumn,
   label: boolean,
 ): CellValue {
-  const by = groups.by as readonly string[];
-  const k = label ? depth : column.field === null ? -1 : by.indexOf(column.field);
-  if (k >= 0 && k <= depth)
-    return valueCell(groups.keyOf(group, depth)[k]!, table.kind(by[k]!) as CellFieldKind);
+  const k = keyIn(groups, depth, column, label);
+  if (k >= 0)
+    return valueCell(
+      groups.keyOf(group, depth)[k]!,
+      table.kind(groups.by[k] as string) as CellFieldKind,
+    );
   const name = column.content.aggregate;
   if (name === undefined || !groups.aggregates.some((one) => one.name === name)) return EMPTY_CELL;
   const kind = groups.table.kind(name) as "number" | "time" | "category";
   return resultCell(groups.result(group, name, depth), kind);
+}
+
+/** Which of a header's keys `groupCell` reads in `column`: -1 for none. */
+function keyIn(groups: RowGroups, depth: number, column: PlacedColumn, label: boolean): number {
+  const k = label ? depth : (groups.by as readonly unknown[]).indexOf(column.field);
+  return k <= depth ? k : -1;
+}
+
+/** The clock of a time `groupCell` reads (see `Table.clock`): its key's, or its aggregate's. */
+export function groupClock(
+  groups: RowGroups,
+  table: Table,
+  depth: number,
+  column: PlacedColumn,
+  label: boolean,
+): string | undefined {
+  const k = keyIn(groups, depth, column, label);
+  if (k >= 0) return table.clock(groups.by[k] as string);
+  const name = column.content.aggregate;
+  return name !== undefined && groups.table.has(name) ? groups.table.clock(name) : undefined;
 }
 
 /** Selected rows per group at each depth, and the state they were counted in. */

@@ -56,7 +56,8 @@ def test_spec_uses_the_portable_format():
     # Only the columns marks use travel, as binary buffers.
     columns = spec["data"]["data"]["columns"]
     assert sorted(columns) == ["p50", "p99", "t"]
-    assert columns["t"] == {"type": "time", "dtype": "float64", "buffer": columns["t"]["buffer"]}
+    buffer = columns["t"]["buffer"]
+    assert columns["t"] == {"type": "time", "dtype": "float64", "buffer": buffer, "naive": True}
     assert len(buffers) == 3
     assert np.frombuffer(buffers[columns["p99"]["buffer"]], dtype="<f8").tolist() == [3.0, 4.0]
 
@@ -304,8 +305,8 @@ def test_annotations_take_constants_or_columns():
     marks = spec["marks"]
     assert marks[0] == {
         "type": "region",
-        "x1": 1767225600000.0,
-        "x2": 1767225620000.0,
+        "x1": {"data": "2026-01-01"},
+        "x2": {"data": "2026-01-01T00:00:20"},
         "label": "warmup",
     }
     assert marks[2] == {"type": "rule", "x": "at", "label": {"field": "name"}, "data": "data2"}
@@ -2437,7 +2438,7 @@ def test_pins_drags_and_legend_actions_reach_the_spec():
     assert spec["legend"] == {"action": "select"}
     assert spec["guides"] == [{"type": "legend", "action": False}]
     assert [mark.get("drag") for mark in spec["marks"]] == [None, True, True]
-    assert spec["marks"][2]["x"] == 1767225600000.0
+    assert spec["marks"][2]["x"] == {"data": "2026-01-01"}
 
 
 def test_pins_drags_and_legend_actions_are_refused_where_they_do_not_work():
@@ -3859,3 +3860,28 @@ def test_tooltip_totals_decode_with_their_inspection():
         {"axis": "x", "value": 1, "time": False, "label": "1", "points": [point]}
     )
     assert plain is not None and plain.totals == ()
+
+
+def test_naive_constants_are_text_the_chart_reads_on_its_own_clock():
+    day = dt.datetime(2026, 1, 2)
+    aware = [day.replace(tzinfo=dt.UTC), dt.datetime(2026, 1, 5, tzinfo=dt.UTC)]
+    end = aware[1].timestamp() * 1000
+    axis = hg.AxisOptions(domain=(day, end), ticks=hg.Ticks(values=[day.date(), aware[1]]))
+    chart = (
+        hg.Chart({"t": aware, "v": [1, 2]}, x=axis, time_zone="America/New_York")
+        .line(x="t", y="v")
+        .rule(x=day, drag=True, id="now")
+        .region(x1=day, x2=aware[1])
+    )
+    spec, _ = chart.to_spec()
+    assert spec["x"]["domain"] == ["2026-01-02", end]
+    assert spec["x"]["ticks"] == {"values": ["2026-01-02", end]}
+    _, rule, region = spec["marks"]
+    assert rule["x"] == region["x1"] == {"data": "2026-01-02"}
+    assert region["x2"] == end
+    # The rule, the tick, and the axis start together, at midnight in New York.
+    assert "Jan 2, 2026" in chart.to_svg()
+    live = chart.widget()
+    live.update_rule("now", x=dt.datetime(2026, 1, 3, 12))
+    moved = live.get_state()["_chart"]["spec"]["marks"][1]
+    assert moved["x"] == {"data": "2026-01-03T12:00:00"}

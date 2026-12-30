@@ -4,6 +4,7 @@ import {
   type CategoryColumn,
   type CategoryInput,
   type CategoryValue,
+  type Clock,
   type Column,
   type ColumnInput,
   category,
@@ -15,10 +16,12 @@ import {
   isNumericArray,
   type NumericArray,
   type TimeInput,
+  TimeReader,
   type TimeValue,
   toMilliseconds,
   toNumber,
   UNTYPED,
+  untagged,
 } from "./column.ts";
 import type { GeometryInput, GeometrySet } from "./geometry.ts";
 import { setOrigin } from "./origin.ts";
@@ -101,11 +104,15 @@ export type ValueOf<K extends FieldKind> = K extends "category"
       ? number
       : number | null;
 
-/** Values for one field as accepted by `append` and `replace`. */
+/**
+ * Values for one field as accepted by `append` and `replace`: times of the
+ * column's kind, instants or without a zone, as `time` reads them
+ * (`time(values, { naive: true })` for numbers without a zone).
+ */
 export type ValuesOf<K extends FieldKind> = K extends "category"
   ? NumericArray | readonly (CategoryValue | null)[]
   : K extends "time"
-    ? NumericArray | readonly (TimeValue | null)[]
+    ? NumericArray | readonly (TimeValue | null)[] | TimeInput
     : K extends "geometry"
       ? Int32Array | readonly number[]
       : NumericArray | readonly (number | null)[];
@@ -478,6 +485,18 @@ export class Table<S extends Schema = Schema> {
   }
 
   /**
+   * Whose clock a time field's values are read on: "UTC" for times without
+   * a zone (dates, text without an offset, `naive` numbers), which keep
+   * their parts as written in UTC; "local" for instants; or the zone whose
+   * calendar buckets they start. Undefined for other kinds, and while the
+   * field holds no value yet. What it is once stays.
+   */
+  clock(field: FieldName<S>): Clock | undefined {
+    const column = this.#column(field);
+    return column.kind === "time" ? column.clock : undefined;
+  }
+
+  /**
    * Live values of a numeric or time field (of a geometry field, its codes).
    * The view is valid until the next mutation.
    */
@@ -613,21 +632,23 @@ export class Table<S extends Schema = Schema> {
 
   /** Appends one batch of rows. Every field must be present with the same length. */
   append(batch: Batch<S>): void {
-    const entries = Object.entries(batch) as [string, ArrayLike<unknown>][];
+    const entries = entriesOf(batch);
     if (entries.length !== this.#columns.size) {
       throw new TypeError(`append() needs all ${this.#columns.size} fields`);
     }
     const count = entries[0]?.[1].length ?? 0;
     // Batch rows beyond maxRows never enter the table.
     const skip = Math.max(0, count - this.#limit);
-    for (const [field, values] of entries) {
+    for (const entry of entries) {
+      const [field, values] = entry;
       const column = this.#column(field);
       if (values.length !== count)
         throw new RangeError(`Field "${field}" has ${values.length} values, expected ${count}`);
       // Values are checked before anything changes.
-      check(column, values, skip, "append", field, !this.#length);
+      entry[2] = check(column, values, skip, "append", field, entry[2], !this.#length);
     }
     if (count === 0) return;
+    this.#tellClocks(entries);
     this.#takeApart(entries);
 
     // Existing rows that would be evicted are dropped before compaction so
@@ -687,17 +708,19 @@ export class Table<S extends Schema = Schema> {
    * others not.
    */
   replace(start: number, values: Partial<Batch<S>>): void {
-    const entries = Object.entries(values) as [string, ArrayLike<unknown>][];
+    const entries = entriesOf(values);
     const count = entries[0]?.[1].length ?? 0;
     requireCount(start, "replace() start");
     if (start + count > this.length) throw new RangeError("replace() range is out of bounds");
     // Values are checked before anything changes.
-    for (const [field, input] of entries) {
+    for (const entry of entries) {
+      const [field, input] = entry;
       if (input.length !== count)
         throw new RangeError(`replace "${field}": has ${input.length} values, expected ${count}`);
-      check(this.#column(field), input, 0, "replace", field);
+      entry[2] = check(this.#column(field), input, 0, "replace", field, entry[2]);
     }
     if (count === 0) return;
+    this.#tellClocks(entries);
     this.#takeApart(entries);
     for (const [field, input] of entries) {
       const column = this.#column(field);
@@ -735,7 +758,7 @@ export class Table<S extends Schema = Schema> {
 
   /** Replaces every value of one field, keeping the row count. */
   setColumn<K extends FieldName<S>>(field: K, values: ValuesOf<S[K]>): void {
-    if ((values as ArrayLike<unknown>).length !== this.length) {
+    if (untagged(values as ArrayLike<unknown>)[0].length !== this.length) {
       throw new RangeError(`setColumn() needs ${this.#length} values`);
     }
     this.replace(0, { [field]: values } as unknown as Partial<Batch<S>>);
@@ -744,7 +767,7 @@ export class Table<S extends Schema = Schema> {
   /**
    * Replaces all data. The new columns must have the same fields; values are
    * read as each field's existing kind, so numeric arrays work for time
-   * fields and empty arrays for category fields.
+   * fields (of instants) and empty arrays for category fields.
    */
   reset(columns: { [K in keyof S]: ColumnInput }): void {
     const inputs = columns as Record<string, ColumnInput>;
@@ -760,6 +783,14 @@ export class Table<S extends Schema = Schema> {
         throw new TypeError(
           `reset() must keep field "${field}" as ${existing.kind}${!this.#length && existing.kind === "number" && column.kind === "category" ? UNTYPED : ""}`,
         );
+      if (existing.kind === "time" && column.kind === "time") {
+        const { clock = existing.clock } = column;
+        if (existing.clock && (clock === "UTC") !== (existing.clock === "UTC"))
+          throw new TypeError(
+            `reset() must keep field "${field}" of ${existing.clock === "UTC" ? "times without a zone (naive: true)" : "instants"}`,
+          );
+        column.clock = clock;
+      }
       length = rowsOf(field, column, length);
       next.set(field, column);
     }
@@ -852,15 +883,24 @@ export class Table<S extends Schema = Schema> {
     return column;
   }
 
+  /** Gives time columns without a clock yet the one their first values are on. */
+  #tellClocks(entries: Entry[]) {
+    for (const [field, , clock] of entries) {
+      const column = this.#columns.get(field)!;
+      if (column.kind === "time") column.clock ??= clock;
+    }
+  }
+
   /**
    * Copies the values of `entries` that view this table's own storage,
    * which compaction could overwrite before they are read (a buffer not
    * made yet is no one's).
    */
-  #takeApart(entries: [string, ArrayLike<unknown>][]) {
+  #takeApart(entries: Entry[]) {
     const typed = entries.filter(([, values]) => isNumericArray(values)) as [
       string,
       NumericArray,
+      Clock | undefined,
     ][];
     if (typed.length === 0) return;
     const apart = new Set(typed.map(([, values]) => values.buffer));
@@ -1080,6 +1120,15 @@ export class Table<S extends Schema = Schema> {
   }
 }
 
+/** A field's values in a batch, and the clock its times are tagged with, then found on. */
+type Entry = [field: string, values: ArrayLike<unknown>, clock: Clock | undefined];
+
+const entriesOf = (batch: object): Entry[] =>
+  Object.entries(batch).map(([field, input]) => {
+    const [values, clock] = untagged(input);
+    return [field, values, clock];
+  });
+
 /** A column's rows, which must be the other columns' (`length`, when there are others). */
 function rowsOf(field: string, column: Column, length: number | undefined): number {
   const rows = (column.deferred ?? column.buffer).length;
@@ -1103,6 +1152,8 @@ function own(column: Column): void {
  * keeps (from `skip` on) that is not of its kind (for geometry, not a code
  * of its shapes), naming the change (`method`) and the field; text for a
  * number column of an `empty` table says how to start one of text.
+ * Returns the clock a time column's values are on, those of a batch
+ * tagged with `tag` among them.
  */
 function check(
   column: Column,
@@ -1110,17 +1161,24 @@ function check(
   skip: number,
   method: string,
   field: string,
+  tag: Clock | undefined,
   empty = false,
-): void {
+): Clock | undefined {
   // Geometry codes are checked by their column.
   column.check?.(values);
-  if (isNumericArray(values)) return;
   let i = skip;
   try {
+    if (column.kind === "time") {
+      const reader = new TimeReader(column.clock, tag);
+      if (isNumericArray(values)) reader.take(values, skip);
+      else for (; i < values.length; i++) reader.read(values[i], i);
+      return reader.clock;
+    }
+    if (isNumericArray(values)) return undefined;
     for (; i < values.length; i++) {
       const value = values[i];
       if (typeof value === "number") continue;
-      if (column.kind !== "category") toNumber(value, i, column.kind === "time");
+      if (column.kind !== "category") toNumber(value, i);
       else if (value != null && typeof value !== "string")
         throw new TypeError(
           `row ${i}: expected a string or number; received ${JSON.stringify(value)}`,
@@ -1131,6 +1189,7 @@ function check(
     const hint = empty && column.kind === "number" && typeof values[i] === "string";
     throw new TypeError(`${method} "${field}": ${(error as Error).message}${hint ? UNTYPED : ""}`);
   }
+  return undefined;
 }
 
 /** Writes values `check` accepted, from `skip` on, at buffer position `at`. */
@@ -1243,7 +1302,8 @@ type TypedRowSchema<R, T> = {
  * Converts row objects into a table. Only number, Date, and string properties
  * become fields: numbers, times, and categories. Pass `fields` to pick them,
  * and `types` to read a property as another kind: "time" for epoch
- * milliseconds or ISO 8601 strings, "category" for numeric codes.
+ * milliseconds or ISO 8601 strings (read as `time` reads them), "category"
+ * for numeric codes.
  */
 export function fromRows<
   R extends object,
@@ -1271,7 +1331,7 @@ export function fromRows<
       );
   }
   const columns: Record<string, ColumnInput> = {};
-  const direct: { field: string; time: boolean; out: Float64Array }[] = [];
+  const direct: { field: string; times: TimeReader | undefined; out: Float64Array }[] = [];
   for (const field of fields) {
     const sample = rows.find((row) => (row as Record<string, unknown>)[field] != null) as
       | Record<string, unknown>
@@ -1287,8 +1347,8 @@ export function fromRows<
       continue;
     }
     const out = new Float64Array(rows.length);
-    direct.push({ field, time: kind === "time", out });
-    columns[field] = kind === "time" ? { kind: "time", values: out } : out;
+    direct.push({ field, times: kind === "time" ? new TimeReader() : undefined, out });
+    columns[field] = out;
   }
   // Numbers and times fill their columns directly, some rows at a time: wide
   // rows are far apart in memory, and a pass over all of them for each field
@@ -1298,12 +1358,16 @@ export function fromRows<
     for (let start = 0; start < rows.length; start += 256) {
       const end = Math.min(start + 256, rows.length);
       for (const column of direct) {
-        const { time, out } = column;
+        const { times, out } = column;
         field = column.field;
-        for (let i = start; i < end; i++)
-          out[i] = toNumber((rows[i] as Record<string, unknown>)[field], i, time);
+        for (let i = start; i < end; i++) {
+          const value = (rows[i] as Record<string, unknown>)[field];
+          out[i] = times ? times.read(value, i) : toNumber(value, i);
+        }
       }
     }
+    for (const { field, times, out } of direct)
+      if (times) columns[field] = { kind: "time", values: out, clock: times.clock };
   } catch (error) {
     throw new TypeError(`fromRows "${field}": ${(error as Error).message}`);
   }

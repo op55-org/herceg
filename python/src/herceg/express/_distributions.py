@@ -289,7 +289,7 @@ def histplot(
             'widths; give bins of one width, or normalize="density"'
         )
     table = rows_table(variables, rows)
-    table[name] = number_column(v[rows], column.kind)
+    table[name] = number_column(v[rows], column)
     if weight is not None and w is not None:
         table[weight] = number_column(w[rows])
     is_x = axis == "x"
@@ -371,7 +371,7 @@ def histplot(
                 scale=lambda members: _hist_norm(
                     v[members], None if w is None else w[members], edges, normalize, cumulative
                 ),
-                value_kind=column.kind,
+                like=column,
                 role="histplot kde_options",
                 common_grid=True,
                 weights=w,
@@ -585,7 +585,7 @@ def kdeplot(
         common_norm=common_norm and grouped,
         cumulative=cumulative,
         scale=None,
-        value_kind=column.kind,
+        like=column,
         role="kdeplot",
         # Stacks share their grid, as Seaborn's; so do panels, with common_grid.
         common_grid=common_grid or arranged != "layer",
@@ -732,7 +732,7 @@ def ecdfplot(
     sizes = [len(p) for p in positions]
     stacked = repeated(keys, sizes, len(variables))
     table = keyed_table(variables, stacked)
-    table[name] = number_column(np.concatenate(positions) if positions else [], column.kind)
+    table[name] = number_column(np.concatenate(positions) if positions else [], column)
     table[share] = number_column(np.concatenate(heights) if heights else [])
     carry(
         table,
@@ -843,7 +843,7 @@ def rugplot(
     rows = complete(len(column), column, levels_of=list(variables.values()))
     dropped = len(column) - len(rows)
     table = rows_table(variables, rows)
-    table[name] = number_column(values(column)[rows], column.kind)
+    table[name] = number_column(values(column)[rows], column)
     carry(table, Outputs(source, marks, {name, *variables}).rows(rows))
     sentence = f"Ticks mark each value of {name}{by(series)}." + dropped_sentence(
         dropped, [name, *variables], series_order is not None
@@ -967,8 +967,8 @@ def _histplot_2d(
             )
     x_edges, y_edges = edges
     table = rows_table(variables, rows)
-    table[x] = number_column(xv[rows], xc.kind)
-    table[y] = number_column(yv[rows], yc.kind)
+    table[x] = number_column(xv[rows], xc)
+    table[y] = number_column(yv[rows], yc)
     if weight is not None and w is not None:
         table[weight] = number_column(w[rows])
     counts, _, _ = np.histogram2d(
@@ -1198,7 +1198,7 @@ def densities(
     common_norm: bool = False,
     cumulative: bool = False,
     scale: Callable[[np.ndarray], float] | None = None,
-    value_kind: str = "number",
+    like: Column | None = None,
     common_grid: bool = False,
     weights: np.ndarray | None = None,
     column: str | None = None,
@@ -1292,7 +1292,7 @@ def densities(
         grids.append(grid)
         densities.append(density)
     table = keyed_table(variables, repeated(keys, grid_size, len(variables)))
-    table[name] = number_column(np.concatenate(grids) if grids else [], value_kind)
+    table[name] = number_column(np.concatenate(grids) if grids else [], like)
     if column is None:
         (column,) = fresh(["density"], {name, *variables})
     table[column] = number_column(np.concatenate(densities) if densities else [])

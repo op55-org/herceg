@@ -2796,7 +2796,7 @@
         "data": {
           "data": {
             "columns": {
-              "at": {"type":"time","dtype":"float64","buffer":0},
+              "at": {"type":"time","dtype":"float64","buffer":0,"naive":true},
               "v": {"type":"number","dtype":"float64","buffer":1}
             }
           }
@@ -2822,7 +2822,7 @@
         "data": {
           "data": {
             "columns": {
-              "at": {"type":"time","dtype":"float64","buffer":0},
+              "at": {"type":"time","dtype":"float64","buffer":0,"naive":true},
               "v": {"type":"number","dtype":"float64","buffer":1}
             }
           }
@@ -2843,7 +2843,7 @@
         "data": {
           "data": {
             "columns": {
-              "at": {"type":"time","dtype":"float64","buffer":0},
+              "at": {"type":"time","dtype":"float64","buffer":0,"naive":true},
               "v": {"type":"number","dtype":"float64","buffer":1}
             }
           },

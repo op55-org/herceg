@@ -223,6 +223,27 @@ export interface BandContext {
   log?: ((axis: "x" | "y", panel: string | undefined) => boolean) | undefined;
 }
 
+type Typed = { readonly type?: string | undefined };
+
+/** The settings that give the types of a chart's scales, or of a panel's own. */
+export interface TimedAxes {
+  readonly x?: Typed | undefined;
+  readonly y?: Typed | undefined;
+  readonly yRight?: Typed | undefined;
+  /** By name in a panel, listed in the chart. */
+  readonly yAxes?:
+    | readonly (Typed & { readonly name: string })[]
+    | { readonly [name: string]: Typed }
+    | undefined;
+  readonly scales?: { readonly [name: string]: Typed | undefined } | undefined;
+}
+
+/** What says which scales of a chart are of times: its marks, and the scales' own types. */
+export interface TimedChart extends TimedAxes {
+  readonly marks: readonly ChartMark[];
+  readonly panels?: { readonly list: readonly (TimedAxes & { readonly id: string })[] } | undefined;
+}
+
 /** The chart's time zone and first day of the week, which calendar boundaries depend on. */
 export type TimeSettings = Pick<BandContext, "zone" | "weekStart">;
 
@@ -738,6 +759,12 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    * which every read of the table goes (marks/rows.ts).
    */
   rows?(): MarkRows;
+  /**
+   * For annotations: the mark with its constants written as ISO 8601 text
+   * (`{ data: "2026-01-31" }`) read as times on `zone`'s clock, along the
+   * axes of times of a chart of `chart`; undefined where it has none.
+   */
+  onClock?(zone: TimeZone, chart: TimedChart): Mark | undefined;
   /**
    * Kind of the field on a position channel. "category" puts the axis on a
    * band scale; "time" makes it a time axis.

@@ -1,3 +1,4 @@
+import { isoTime } from "../data/iso-time.ts";
 import type { CategoryField, FieldName, PositionField, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { ruleDrawing } from "../draw/rule.ts";
@@ -170,6 +171,16 @@ export function ruleFormError(spec: { x?: unknown; y?: unknown }): string | unde
     : undefined;
 }
 
+/** Whether a dragged rule may stand at `place`: a number, or a time as text (`{ data }` alone). */
+export function isDraggable(place: unknown): boolean {
+  if (typeof place === "number") return true;
+  const { data, ...rest } = Object(place) as { data?: unknown };
+  return (
+    Object.keys(rest).length === 0 &&
+    (typeof data === "number" || (typeof data === "string" && !Number.isNaN(isoTime(data))))
+  );
+}
+
 /** Pixels between a rule and its label, and between an outside label and the axis' labels. */
 const LABEL_GAP = 4;
 
@@ -265,8 +276,7 @@ export class RuleMark
         throw new Error(
           "rule drag: rules over a table move with their rows; drag a rule of a value",
         );
-      const at = spec.x ?? spec.y;
-      if (typeof at !== "number" && !(at instanceof Date))
+      if (!isDraggable(spec.x ?? spec.y))
         throw new Error(
           `rule drag: a dragged rule stands at a number or a date along its axis; give ${spec.x === undefined ? "y" : "x"} one`,
         );

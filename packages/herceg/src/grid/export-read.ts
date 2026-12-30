@@ -66,14 +66,16 @@ export function summariesOf(columns: readonly PlacedColumn[], at: string): () =>
 /**
  * Writes a raw value into cell `c`: a number as JavaScript writes it (its
  * exact digits where a remote source gives them), a time as ISO 8601 in
- * UTC, a label as it is, missing values (null, NaN, times past the ends of
- * dates) empty.
+ * UTC, or without an offset for one without a zone (`clock` "UTC", see
+ * `Table.clock`), a label as it is, missing values (null, NaN, times past
+ * the ends of dates) empty.
  */
 export function rawCell(
   cells: string[],
   plain: Uint8Array,
   c: number,
   { value, kind, digits }: Omit<CellValue, "state">,
+  clock?: string,
 ): void {
   if (digits != null) {
     cells[c] = digits;
@@ -88,7 +90,7 @@ export function rawCell(
   cells[c] = missing
     ? ""
     : kind === "time"
-      ? new Date(value as number).toISOString()
+      ? new Date(value as number).toISOString().slice(0, clock === "UTC" ? -1 : undefined)
       : String(value);
   plain[c] = !missing && number ? 1 : 0;
 }
@@ -99,7 +101,7 @@ export function rawCell(
  * them, so they say what the rows exported do.
  */
 export function totalsCells(
-  of: Pick<TotalsSource, "writer" | "read">,
+  of: Pick<TotalsSource, "writer" | "read" | "clock">,
   columns: readonly PlacedColumn[],
   raw: boolean,
   settings: FormatSettings,
@@ -112,7 +114,7 @@ export function totalsCells(
     const write = writers[c];
     const read = write ? of.read(column) : EMPTY_CELL;
     if (c === label) cells[c] = totalLabel(settings);
-    else if (raw) rawCell(cells, plain, c, read);
+    else if (raw) rawCell(cells, plain, c, read, of.clock?.(column));
     else cells[c] = write && read.kind ? resultText(read, column.content, write) : "";
   });
   return { cells, plain };

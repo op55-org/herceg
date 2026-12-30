@@ -8,6 +8,7 @@
 // item per step, of no rows. This module resolves them for the three marks.
 
 import type { FieldKind, NumericArray } from "../data/column.ts";
+import { isoTime } from "../data/iso-time.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { Schema, Table } from "../data/table.ts";
 import { leaderDrawingOf } from "../draw/leaders.ts";
@@ -471,7 +472,12 @@ export class AnnotationData {
       const [channel, field] = Object.entries(positions)
         .map(([name, p]) => [name, fieldOf(p)] as const)
         .find(([, f]) => f !== undefined) ?? ["label.field", text];
-      const constant = channel === "label.field" ? "constant text as label" : "a number or Date";
+      const constant =
+        channel === "label.field"
+          ? "constant text as label"
+          : Number.isNaN(isoTime(field!))
+            ? "a number or Date"
+            : `{ data: "${field}" }`;
       throw new Error(
         `${role} ${channel}: "${field}" names a field, and fields need a table; pass the table first, or give ${constant}`,
       );

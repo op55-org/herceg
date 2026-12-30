@@ -1518,3 +1518,49 @@ export function typeChecks() {
   // @ts-expect-error "site" holds counts, which replaced the grouping field.
   counted.categories("site");
 }
+
+describe("the clock of times", () => {
+  const written = () =>
+    table({
+      day: time(["2026-01-30", "2026-02-02", "2026-02-20"]),
+      site: ["n", "s", "n"],
+    });
+
+  it("goes with values of a time, and not with arithmetic", () => {
+    const source = written();
+    const ops = { from: min("day"), to: last("day"), n: count() } as const;
+    const t = derive(source)
+      .bin("day", { bins: { step: 86_400_000 * 7 }, as: "week", end: "until" })
+      .calculate("next", col("day").add(86_400_000))
+      .table();
+    const clocks = (of: Table) => Object.fromEntries(of.fields().map((f) => [f, of.clock(f)]));
+    const each = { day: "UTC", site: undefined, week: "UTC", until: "UTC" };
+    expect(clocks(t as never)).toEqual({ ...each, next: undefined });
+    expect(t.kind("next")).toBe("number");
+    const sums = { from: "UTC", to: "UTC", n: undefined };
+    expect(
+      clocks(
+        derive(source)
+          .aggregate({ by: ["site"], ops })
+          .table() as never,
+      ),
+    ).toEqual({
+      site: undefined,
+      ...sums,
+    });
+    expect(clocks(groupRows(rowView(source), { by: ["day"], ops }).table as never)).toEqual({
+      day: "UTC",
+      ...sums,
+    });
+  });
+
+  it("reaches tables made from one without values yet", () => {
+    const source = table({ day: time([]), v: [] as number[] });
+    const kept = derive(source).filter(col("v").gt(0)).table();
+    const groups = groupRows(rowView(source), { by: ["day"], ops: { to: max("day") } });
+    source.append({ day: ["2026-01-30", "2026-01-31"], v: [1, 2] });
+    source.append({ day: ["2026-02-01"], v: [3] });
+    expect([kept.clock("day"), kept.length]).toEqual(["UTC", 3]);
+    expect([groups.table.clock("day"), groups.table.clock("to")]).toEqual(["UTC", "UTC"]);
+  });
+});

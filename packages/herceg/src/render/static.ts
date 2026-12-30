@@ -12,7 +12,7 @@ import type { Mark } from "../marks/mark.ts";
 import { describeChart } from "../model/describe.ts";
 import { type ChartConfig, ChartModel, STATIC_RASTER_RATIO } from "../model/model.ts";
 import type { OmissionReport } from "../model/omissions.ts";
-import { checkChart } from "../options/check-all.ts";
+import { checkChart, clockInfo } from "../options/check-all.ts";
 import { closest } from "../options/closest.ts";
 import { REFUSAL } from "../options/refuse.ts";
 import { cssColor } from "../scale/css-color.ts";
@@ -199,6 +199,7 @@ export function drawStatic(
     // A measurer given to an export measures that export afresh.
     else if (measure !== estimateText) forgetShapes(measure);
     const scene = drawInState(model, options, () => model.scene(measure, false, NO_PAGE));
+    if (model.mixedClocks) console.warn(clockInfo(model.mixedClocks).message);
     // What the fonts do not cover is refused, as PDF export refuses it.
     if (fonts) checkCoverage(scene, fonts.measure);
     return { scene, model, measure, release };

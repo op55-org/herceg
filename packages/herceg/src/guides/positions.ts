@@ -51,7 +51,8 @@ export function ownScales(
       // Scales of their own are continuous: their domain is two ends. Specs
       // are checked so before; options given in code here.
       const at = path(name);
-      if (typeof (spec as ScaleSpec).domain?.[0] === "string")
+      const { domain, type } = spec as ScaleSpec;
+      if (domain && !kit.domainEnds(domain, type === "time" ? "UTC" : undefined))
         throw new kit.ChartError({
           code: "invalid-option",
           path: `${at}.domain`,
@@ -132,7 +133,7 @@ export function ownScales(
         const ctx = contexts.get(name)!;
         const spec = own.get(name)!;
         if (spec.domain)
-          return [kit.usableDomain(spec.domain as readonly [number, number], ctx.type)];
+          return [kit.usableDomain(kit.domainEnds(spec.domain, ctx.zone)!, ctx.type)];
         const log = ctx.type === "log";
         // Zero where the settings say, else where marks stand on it (bars).
         let stands = false;

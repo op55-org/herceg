@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { category, time } from "../../src/data/column.ts";
 import { derive } from "../../src/data/derive.ts";
 import { orderedTable } from "../../src/data/ordered.ts";
@@ -27,18 +27,49 @@ describe("table()", () => {
     expect(t.value("c", 2)).toBe("a");
   });
 
-  it("reads ISO 8601 strings, Dates, and epoch milliseconds as times", () => {
+  it("reads instants from ISO 8601 strings with an offset, Dates, and epoch milliseconds", () => {
+    const day = Date.UTC(2026, 0, 21);
+    const minutes = (n: number) => day + n * 60_000;
     const t = table({
-      t: time(["2026-01-21", "2026-01-21T09:30:00Z", new Date(1000), 2000, null]),
+      t: time([
+        "2026-01-21T09:30:00Z",
+        "2026-01-21 09:30:00.25+0530",
+        " 2026-01-21T09:30-08 ",
+        new Date(1000),
+        2000,
+        null,
+      ]),
     });
     expect(Array.from(t.numbers("t"))).toEqual([
-      Date.UTC(2026, 0, 21),
-      Date.UTC(2026, 0, 21, 9, 30),
+      minutes(570),
+      minutes(240) + 250,
+      minutes(1050),
       1000,
       2000,
       Number.NaN,
     ]);
-    expect(t.value("t", 0)).toBe(Date.UTC(2026, 0, 21));
+    expect(t.clock("t")).toBe("local");
+  });
+
+  it("reads times without a zone as written, wherever it runs", () => {
+    const written = ["2026-03-08", "2026-03-08T02:30", "2026-03-08 02:30:15.1239", "2026-03", null];
+    // New York has no 02:30 that night.
+    vi.stubEnv("TZ", "America/New_York");
+    const t = table({ t: time(written) });
+    vi.unstubAllEnvs();
+    const at = Date.UTC(2026, 2, 8);
+    expect(Array.from(t.numbers("t"))).toEqual([
+      at,
+      at + 150 * 60_000,
+      at + 150 * 60_000 + 15_123,
+      Date.UTC(2026, 2, 1),
+      Number.NaN,
+    ]);
+    expect(t.clock("t")).toBe("UTC");
+    const refused = ["2026-02-30", "2026-13-01", "2026-01-21T25:00", "2026-01-21T", "1/21/2026"];
+    refused.push("2026-01-21T09:30+05:90", "2026-01-21T09:30+24:00", " 2026-1-21 ");
+    for (const text of refused)
+      expect(() => table({ t: time([text]) }), text).toThrow("row 0: expected an ISO 8601 time");
     expect(() => table({ t: time(["2026-01-21", "tomorrow"]) })).toThrow(
       'Column "t": row 1: expected an ISO 8601 time, a Date, or epoch milliseconds; received "tomorrow"',
     );
@@ -139,6 +170,34 @@ describe("append", () => {
     expect(Array.from(t.numbers("t"))).toEqual([500, 1000, 2000, 3000]);
     t.dropBefore("t", "1970-01-01T00:00:02Z");
     expect(t.length).toBe(2);
+  });
+
+  it("holds instants or times without a zone, as its first value is, and refuses the other", () => {
+    const dates = table({ t: time([null, "2026-01-21"]), v: [1, 2] });
+    const instants = table({ t: time([new Date(0)]), v: [1] });
+    const noInstant = /holds times without a zone, and .* is an instant/;
+    const noZone = /holds instants, and "2026-01-21" has no zone/;
+    expect(() => time([1]) && table({ t: time(["2026-01-21", 5]) })).toThrow(noInstant);
+    expect(() => dates.append({ t: ["2026-01-22", new Date(5)], v: [1, 2] })).toThrow(noInstant);
+    expect(() => dates.append({ t: new Float64Array([5]), v: [1] })).toThrow(noInstant);
+    expect(() => dates.set("t", 0, "2026-01-21T00:00Z")).toThrow(noInstant);
+    expect(() => dates.reset({ t: time([5]), v: [1] })).toThrow(/must keep field "t" of times/);
+    expect(() => instants.appendRow({ t: "2026-01-21", v: 1 })).toThrow(noZone);
+    expect([dates.version, instants.version, dates.length]).toEqual([0, 0, 2]);
+    // Tagged numbers, and rows without a time, fit.
+    dates.append({ t: time(new Float64Array([5]), { naive: true }), v: [1] });
+    dates.append({ t: [null], v: [1] });
+    expect(dates.value("t", 2)).toBe(5);
+    // A column that starts empty is what its first value says, and stays so.
+    const late = orderedTable({ t: time([]), v: [] as number[] }, { orderBy: "t" });
+    expect(late.clock("t")).toBeUndefined();
+    late.append({ t: ["2026-01-22", "2026-01-21"], v: [2, 1] });
+    late.reset({ t: [], v: [] });
+    // Rows a full table never takes say nothing.
+    const last = table({ t: time([]), v: [] as number[] }, { maxRows: 1 });
+    last.append({ t: new Float64Array([5, Number.NaN]), v: [1, 2] });
+    expect(last.clock("t")).toBeUndefined();
+    expect(late.clock("t")).toBe("UTC");
   });
 
   it("changes nothing when a value is not of its field's kind", () => {

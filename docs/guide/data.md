@@ -44,7 +44,7 @@ requests.value("status", 1); // "503"
 | `Float64Array`, `Float32Array`, other typed arrays | A number field, used without copying. The table copies it only on its first write (copy-on-write). |
 | `number[]` | A number field, converted once. |
 | `string[]` | A category field: `Int32Array` codes (-1 for missing) and a dictionary, in order of first appearance. |
-| `time(values)` | A time field from epoch milliseconds, `Date`s, or ISO 8601 strings. |
+| `time(values)` | A time field from epoch milliseconds, `Date`s, or ISO 8601 strings (see [Times with and without a zone](#times-with-and-without-a-zone)). |
 | `category(values)` | A category field from numbers or strings, labeled as `String` writes them. |
 | `encodedCategory(codes, dictionary)` | A category field that is already dictionary-encoded (Arrow dictionaries, pandas categoricals), used without decoding. |
 | `geometry(set, codes?)` | A geometry field of shapes for maps (see [Maps](maps.md)). |
@@ -116,10 +116,7 @@ into an ordinary one; replacing values keeps the matrix.
 Herceg never guesses a field's kind from its name or magnitudes.
 
 - **Times.** Epoch milliseconds given as plain numbers draw a number axis
-  (ticks such as "1.77T"). Wrap them in `time()` for a time axis. `time()`
-  reads strings as `Date.parse` does: a date alone is UTC midnight, and a
-  date and time without an offset is local time, so give `Z` or an offset
-  for instants.
+  (ticks such as "1.77T"). Wrap them in `time()` for a time axis.
 - **Time axes.** A continuous axis is a time axis when any field a mark
   places on it holds times. Bar lengths and histogram counts stay numbers.
   Set `type: "linear"` on the axis to read times as plain numbers.
@@ -173,6 +170,57 @@ hg.bar(shifts, x="hours", y="shift", fields=[
   a number `format` is refused.
 - **In a [spec](export.md#charts-from-specs)**, the column is
   `{ "type": "category", "codes": [0, 1, 2], "dictionary": ["10", "2", "1"] }`.
+
+### Times with and without a zone
+
+"2026-01-31" is the same day wherever it is read; "2026-01-31T00:30Z" is a
+moment, on the 30th in Los Angeles. A time field holds one or the other,
+as its first value is:
+
+| Times without a zone | Instants |
+| --- | --- |
+| Dates (`"2026-01-31"`, `"2026-01"`) and text without an offset (`"2026-01-31T09:30"`, `"2026-01-31 09:30:15"`) | Text with an offset (`"2026-01-31T09:30Z"`, `"2026-01-31T09:30+05:30"`) |
+| `time(numbers, { naive: true })`: epoch milliseconds whose UTC parts are the time | Epoch milliseconds, `Date`s |
+| Python: `date`, naive `datetime` and `Timestamp`, `datetime64`, and pandas, Polars, and Arrow columns without a time zone | Python: aware ones |
+| Spec: such text, or `naive: true` on the column | Spec: other times |
+
+- **Charts and grids show them so**: times without a zone as written,
+  instants on the reader's clock. `timeZone` (Python `time_zone`) shows
+  every time in the zone it names, dates too, so leave it out for dates.
+- **A chart drawing both** shows them in UTC, which keeps dates on their
+  day, and says so once (`onError`, or the console); give `timeZone` to
+  choose. Its marks' positions, colors, and other channels decide, and
+  the fields of their tooltips where those hold no times. A grid shows each
+  column by itself, and its CSV writes raw times without a zone without an
+  offset.
+- **One field holds one kind.** A column, an append, or an edit mixing them
+  is refused before anything is written, naming the value. A field without
+  values yet takes the kind of its first.
+- **Values read back are numbers**: a time without a zone is the epoch
+  milliseconds of its parts in UTC (`new Date(value).getUTCDate()` is its
+  day). So are a pointer's. To write one to a field of such times, say so:
+  `cursor.replace(0, { day: time([value], { naive: true }) })`.
+  `table.clock(field)` tells which kind a field holds: `"UTC"` for times
+  without a zone, `"local"` for instants.
+- **What is made from a field keeps its kind**: views, group keys, bins,
+  and the times `min`, `max`, `first`, `last`, `mean`, `median`, `q1`, and
+  `q3` give.
+- **Constants follow the chart's clock** and never decide it. The places
+  of rules, regions, and text, the ends of a `domain`, and tick `values`
+  take text too, on a time axis, beside numbers or alone: without an
+  offset, the time its clock reads so.
+
+  ```ts
+  rule({ x: { data: "2026-01-31" } }); // the day's start, in New York or Tokyo
+  x: { domain: ["2026-01-01", "2026-02-01"], ticks: { values: ["2026-01-15"] } },
+  // Python: chart.rule(x=date(2026, 1, 31)), hg.AxisOptions(domain=(date(2026, 1, 1), ...))
+  ```
+
+  Python's dates and naive datetimes there are such text; elsewhere (a
+  `Break`'s `start` and `end`, view limits, conditions) they are read in
+  UTC. Numbers and `Date`s are instants: beside times without a zone,
+  `new Date("2026-01-31")` is that day's start.
+- Text other than ISO 8601 is refused, as browsers read it differently.
 
 ## Changing data and streaming
 
@@ -1410,7 +1458,7 @@ first time a mark uses it, without building Python objects per value:
 | Column | Sent as |
 | --- | --- |
 | integers, floats, booleans | float64 (float32 stays float32); missing values are NaN |
-| datetimes, dates (any unit) | epoch milliseconds as float64, keeping fractions; naive values are UTC |
+| datetimes, dates (any unit) | epoch milliseconds as float64, keeping fractions; dates and naive datetimes are [times without a zone](#times-with-and-without-a-zone), their parts kept in UTC |
 | strings, categoricals, Arrow dictionaries | int32 codes and a dictionary |
 
 - Only columns that marks and derive steps use are sent, as little-endian

@@ -146,6 +146,7 @@ import {
   planNames,
   THINNED,
 } from "./category-names.ts";
+import { clockOf, type FieldClock } from "./clock.ts";
 import type { Facet } from "./facet.ts";
 import { type CompiledFeatures, type FeatureCompiler, needsFeatures } from "./features.ts";
 import {
@@ -988,6 +989,8 @@ export class ChartModel {
   #unnamed: ReadonlyMap<Table, TableName> | undefined;
   /** Whether two of its tables would take one name, which the feature compiler settles. */
   #clash = false;
+  /** Two fields of times on different clocks, which a chart giving no `timeZone` draws in UTC: for it to tell of. */
+  mixedClocks: readonly FieldClock[] | undefined;
 
   /**
    * `page` resolves themes that follow the page: "auto" and CSS variables.
@@ -1032,6 +1035,12 @@ export class ChartModel {
             ...scales[name],
           };
     }
+    const { timeZone = clockOf(config.marks).zone } = config;
+    config = {
+      ...config,
+      timeZone,
+      marks: config.marks.map((mark) => (mark as Mark).onClock?.(timeZone, config) ?? mark),
+    };
     // Without the display code, the guide compiler would write no displays,
     // which the model then does (a chart needing both waits, see `lacks`).
     const compiled = plain && !LOADED[2] ? undefined : this.#guides?.compile(config);
@@ -1589,13 +1598,13 @@ export class ChartModel {
 
   #context(): BandContext {
     return {
-      zone: this.#config.timeZone ?? "local",
+      zone: this.#config.timeZone!,
       weekStart: this.#config.weekStart ?? "mon",
       locale: this.#config.locale,
       theme: this.#theme,
       paint: this.#readings.color,
       features: this.#featured,
-      breaks: this.#xBreaks("time", this.#config.timeZone ?? "local"),
+      breaks: this.#xBreaks("time", this.#config.timeZone!),
       log: (axis, panel) => this.#onLog(axis, panel),
     };
   }
@@ -2085,6 +2094,17 @@ export class ChartModel {
   }
 
   /**
+   * Without a `timeZone`, follows the clock of times whose first values
+   * came since (a column without any has none).
+   */
+  #keepTime(page: ThemeEnvironment | undefined): void {
+    if (this.#source.timeZone !== undefined) return;
+    const { zone, mixed } = clockOf(this.#source.marks);
+    this.mixedClocks = mixed;
+    if (zone !== this.#config.timeZone) this.#configure(this.#source, page);
+  }
+
+  /**
    * Builds the scene for the current data, size, and view state, its text
    * measured with `measure`. With `clouds`, large point series are left to
    * a GPU painter (see PointCloud). Colors and fonts read of where the
@@ -2093,6 +2113,7 @@ export class ChartModel {
    */
   scene(measure: MeasureText, clouds = false, page?: ThemeEnvironment): Scene {
     this.#epoch++;
+    this.#keepTime(page);
     this.aligned = undefined;
     this.#laidAnew = false;
     const draw = (caption = false, yieldShared = false): Scene => {
@@ -2543,7 +2564,7 @@ export class ChartModel {
       if ((spec?.zero ?? xMeasures[h]) && !log) dataX = unionExtent([dataX, [0, 0]]);
       xHas[h] = dataX !== undefined;
       const view = playingX?.range ?? this.#viewAs("x", xKeys[h]!, type);
-      const ends = domainEnds(spec?.domain);
+      const ends = domainEnds(spec?.domain, this.#config.timeZone);
       const fixed = view ? oriented(view, ends, xMarks[h]!, "x") : ends;
       // Over categories, x measures values; else it may be where rows stand.
       const measures =
@@ -2762,7 +2783,7 @@ export class ChartModel {
             // A change of view playing draws its own range (only in charts of one panel).
             const playing = groups ? undefined : this.#transition?.get(axis);
             const view = playing?.range ?? this.#viewAs(axis as ScaleName, keys[g]!, own);
-            const ends = domainEnds(spec?.domain);
+            const ends = domainEnds(spec?.domain, this.#config.timeZone);
             const fixed = view ? oriented(view, ends, among, "y") : ends;
             const source = playing ? "drawn" : fixed ? "set" : "fit";
             // A group shows something when its marks place a value along y,
@@ -4778,7 +4799,7 @@ export class ChartModel {
     this.#releaseMarks();
     this.#keepInstances();
     this.#bands = {};
-    items.writer = this.#writer(locale, this.#config.timeZone ?? "local");
+    items.writer = this.#writer(locale, this.#config.timeZone!);
     const paint = this.#styles.plot(0);
     const under = plotSurface(paint?.fill);
     const { guides, box, inside } = header;

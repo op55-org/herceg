@@ -1849,7 +1849,7 @@ A threshold rule labeled "SLO" and a labeled band over an incident window.
 
 | Library | Lines | Concepts | Mistake: the band's dates as ISO strings (`"2026-01-21"`) |
 | --- | --- | --- | --- |
-| Herceg | 13; React 12 | `rule` and `region` marks with constant positions; mark order (regions first to shade underneath) | Compile error; in JavaScript, `region x1: "2026-01-21" names a field, and fields need a table; pass the table first, or give a number or Date`. |
+| Herceg | 13; React 12 | `rule` and `region` marks with constant positions; mark order (regions first to shade underneath) | Compile error; in JavaScript, `region x1: "2026-01-21" names a field, and fields need a table; pass the table first, or give { data: "2026-01-21" }`. |
 | ECharts | 23 | `markLine` and `markArea` on a series, their data formats (`[{ yAxis }]`, `[[start, end]]`) | Works: ECharts parses date strings on time axes. |
 | TanStack Charts | 51 | `ruleY`, `rect` with explicit y extents (rects span values, not the plot), `text` marks for labels, `decorative` around the band and labels, so that the tooltip reads the line alone | `TypeError: A temporal scale factory requires Date channel values`. |
 | Chart.js | 40, without its plugin | a plugin of your own with canvas drawing and `scale.getPixelForValue` (chartjs-plugin-annotation, not installed, takes options instead) | `getPixelForValue` takes parsed numbers: the band is not drawn, without a warning. |

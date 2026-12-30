@@ -43,7 +43,7 @@ import { histogramFormError, perAxisBins } from "../marks/histogram-input.ts";
 import { SANKEY_NODES } from "../marks/links.ts";
 import { pointSizeForm } from "../marks/point.ts";
 import { REGION_ROOM, regionFormError } from "../marks/region.ts";
-import { ruleFormError, VERTICAL_ROOM } from "../marks/rule.ts";
+import { isDraggable, ruleFormError, VERTICAL_ROOM } from "../marks/rule.ts";
 import {
   BIN_MEASURES,
   BOX_MEASURES,
@@ -964,15 +964,21 @@ function format(type: unknown): Check {
 
 /**
  * A position scale's `domain`: its two ends, or on a scale of no `type`
- * (an axis of categories), its categories in their bands' order, each once.
+ * (an axis of categories, or of the data's own type), its categories in
+ * their bands' order, each once, where it may be one (`free`).
  */
-function positionDomain(type: unknown): Check {
+function positionDomain(type: unknown, free = type === undefined): Check {
   return (d, p) => {
-    if (type === undefined && Array.isArray(d) && d.length > 0 && typeof d[0] !== "number") {
+    const times = type === undefined || type === "time";
+    const ends = Array.isArray(d) && GUIDE_KIT.domainEnds(d, times ? "UTC" : undefined);
+    // A number among them makes them ends.
+    if (ends && (!free || d.some((end) => typeof end === "number"))) return;
+    if (free && Array.isArray(d) && d.length > 0 && typeof d[0] !== "number") {
       categories(d, p);
       if (new Set(d).size !== d.length) fail(p, "each category once", d);
       return;
     }
+    if (times && !free) fail(p, "two ends, each a finite number or an ISO 8601 time", d);
     numbers(d, p);
     if ((d as unknown[]).length !== 2) fail(p, "two numbers, or categories in their order", d);
   };
@@ -1448,7 +1454,7 @@ function namedYAxes(v: unknown, path: string, scales: unknown): void {
     const { order: _, ...checks } = axisChecks(spec);
     checkProperties(spec, at, ["name", "place"], {
       ...checks,
-      domain: positionDomain(spec.type ?? "linear"),
+      domain: positionDomain(spec.type, false),
       name: (name, at) => {
         if (typeof name !== "string" || name === "")
           fail(at, 'a name of text, such as "rate"', name);
@@ -3978,7 +3984,11 @@ const bufferOrArray: Check = (v, path) => {
 const COLUMNS = {
   values: {
     required: ["values"],
-    checks: { type: oneOf("time"), values: array } satisfies ChecksOf<TimeColumnSpec>,
+    checks: {
+      type: oneOf("time"),
+      values: array,
+      naive: boolean,
+    } satisfies ChecksOf<TimeColumnSpec>,
   },
   binary: {
     required: ["dtype", "buffer"],
@@ -3986,6 +3996,7 @@ const COLUMNS = {
       type: oneOf("number", "time"),
       dtype: oneOf("float64", "float32", "int32", "uint32", "int16", "uint16", "int8", "uint8"),
       buffer: bufferIndex,
+      naive: boolean,
     } satisfies ChecksOf<BinaryColumnSpec>,
   },
   category: {
@@ -4181,10 +4192,10 @@ const mark: Check = (spec, path) => {
       `${path}.drag`,
       "rules over a table move with their rows; drag a rule of a value",
     );
-  if (spec.type === "rule" && spec.drag && typeof (spec.x ?? spec.y) !== "number")
+  if (spec.type === "rule" && spec.drag && !isDraggable(spec.x ?? spec.y))
     throw refusal(
       `${path}.drag`,
-      `a dragged rule stands at a number along its axis; give ${spec.x === undefined ? "y" : "x"} one`,
+      `a dragged rule stands at a number or a time along its axis; give ${spec.x === undefined ? "y" : "x"} one`,
     );
   if (spec.colorType === "log") logRamp(spec, path);
   const problem = FORMS[spec.type as MarkSpec["type"]]?.(spec);

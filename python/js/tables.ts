@@ -1,5 +1,13 @@
 // Replacement columns for the notebook widget's shared tables.
-import { encodedCategory, geometry, type Table } from "herceg";
+import { encodedCategory, geometry, type Table, time } from "herceg";
+
+/** A number or time field's values as tables take them, with whether its times have a zone. */
+export function numbersOf(rows: Table, field: string) {
+  const values = rows.numbers(field);
+  return rows.kind(field) === "time"
+    ? time(values, { naive: rows.clock(field) === "UTC" })
+    : values;
+}
 
 /** Keep category labels and time kinds when resetting an existing table. */
 export function resetColumns(table: Table, rows: Table): Parameters<Table["reset"]>[0] {
@@ -11,7 +19,7 @@ export function resetColumns(table: Table, rows: Table): Parameters<Table["reset
       continue;
     }
     if (table.kind(field) !== "category") {
-      columns[field] = rows.numbers(field);
+      columns[field] = numbersOf(rows, field);
       continue;
     }
     const { codes, dictionary } = rows.categories(field);

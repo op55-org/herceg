@@ -82,7 +82,11 @@ export interface GridSettings {
   rowHeight?: number;
   /** BCP 47 locale for numbers and times; the runtime's by default. */
   locale?: string;
-  /** Zone times are shown in: "UTC", an IANA zone, or "local" (the default). */
+  /**
+   * Zone times are shown in: "UTC", an IANA zone, or "local". By default
+   * each column's own: times without a zone (dates, text without an offset)
+   * as written, instants on the reader's clock.
+   */
   timeZone?: TimeZone;
   /**
    * Field displays: displays by field name or rules, as charts take them,
@@ -259,6 +263,8 @@ export interface TotalsSource {
    */
   read(column: PlacedColumn): CellValue & Partial<Pick<GridCellRead, "text" | "name">>;
   look(column: PlacedColumn): CellLook | undefined;
+  /** The clock column `column`'s total is on, where it is a time (see `Table.clock`). */
+  clock?(column: PlacedColumn): string | undefined;
 }
 
 /**
@@ -665,7 +671,12 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
    * grid"); rules naming tables match `source`, the table its rows are of
    * or a remote source's name.
    */
-  constructor(options: GridSettings, surface: string, source: Table | string) {
+  constructor(
+    options: GridSettings,
+    surface: string,
+    source: Table | string,
+    clock?: FormatSettings["clock"],
+  ) {
     const sortMode = options.sortMode ?? "auto";
     if (sortMode !== "auto" && sortMode !== "manual") throw new TypeError("Invalid sortMode");
     this.sortMode = sortMode;
@@ -681,10 +692,10 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
       throw new RangeError(`A grid's rowHeight must be positive, not ${this.rowHeight}`);
     this.#clicks = either(options.selection, "click", "only", "toggle");
     this.groupCheckboxes = either(options.selection, "groupCheckboxes", true, false);
-    const timeZone = options.timeZone ?? "local";
+    const { timeZone } = options;
     // Refused as the grid is made, whichever formats would read the zone later.
     try {
-      timeFormatter({}, timeZone);
+      timeFormatter({}, timeZone ?? "local");
     } catch {
       throw new RangeError(
         `${surface} timeZone: ${JSON.stringify(timeZone)} is not a time zone; give "UTC", "local", or an IANA zone such as "Europe/Belgrade"`,
@@ -698,6 +709,7 @@ export abstract class BaseGridModel<S extends Schema = Schema> {
       totalsLabel: plain(options.totalsLabel),
       fields: compiledFields(options.fields, surface),
       source,
+      clock,
       messages: messagesOf(options.messages, surface),
     };
     // Copies, so a caller's later changes reach looks only through `update`.

@@ -111,6 +111,7 @@ export function compile(
         const other: FieldOf = {
           name,
           kind: rows.kind(name) as DisplayedKind,
+          clock: (rows as { clock?: Table["clock"] }).clock?.(name),
           tables: field.tables && lineOf(origins, field.tables[0]!, name),
           table: field.table,
         };
@@ -167,6 +168,7 @@ function fieldOf(of: FieldAsked<Schema, string, DisplayedKind>, surface: string)
     return {
       name: name as string,
       kind: kindOf(source, name as string, surface),
+      clock: source.clock(name as string),
       tables: lineOf(origins, source, name as string),
     };
   }

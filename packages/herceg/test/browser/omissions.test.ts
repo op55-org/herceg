@@ -5,7 +5,7 @@
 // mounted chart report what it draws.
 import "./interactive.ts";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { category } from "../../src/data/column.ts";
+import { category, time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { type ChartOptions, createChart } from "../../src/dom/chart.ts";
 import type { Chart } from "../../src/dom/handle.ts";
@@ -13,6 +13,7 @@ import { renderToImage } from "../../src/image.ts";
 import { bar } from "../../src/marks/bar.ts";
 import { heatmap } from "../../src/marks/heatmap.ts";
 import { heatmapUpdates } from "../../src/marks/heatmap-updates.ts";
+import { line } from "../../src/marks/line.ts";
 import { facet } from "../../src/model/facet.ts";
 import { renderToSVG } from "../../src/render/static.ts";
 import type { ChartError } from "../../src/spec/errors.ts";
@@ -71,6 +72,19 @@ it("says once that bars are drawn over each other, and draws on", async () => {
   // The rows it tells of may be gone before the code that says so has loaded.
   data.dropFirst(4);
   await expect.poll(() => told.length).toBe(1);
+  expect(errors).toHaveLength(1);
+});
+
+it("says once that times with and without a zone share its clock", async () => {
+  const data = table({ at: time([0, 1000]), day: time(["2026-01-01", "2026-01-02"]), v: [1, 2] });
+  const errors: ChartError[] = [];
+  const marks = [line(data, { x: "at", y: "v" }), line(data, { x: "day", y: "v" })];
+  const chart = mount({ marks, onError: (error) => errors.push(error) });
+  await expect.poll(() => errors.length).toBe(1);
+  expect(errors[0]).toMatchObject({ code: "invalid-option", path: "timeZone", fatal: false });
+  chart.update({ title: "Both" });
+  await frame();
+  await passSecond();
   expect(errors).toHaveLength(1);
 });
 

@@ -256,7 +256,8 @@ export interface FormatSettings {
   /** What messages name the grid: "grid", "remote grid", or "pivot grid". */
   readonly surface: string;
   readonly locale: string | undefined;
-  readonly timeZone: TimeZone;
+  /** The zone every time is written in; without one, each column's on its own clock (`clocked`). */
+  readonly timeZone: TimeZone | undefined;
   /** Text for missing values. */
   readonly missing: string;
   /** The field displays the grid writes through, where it is given them. */
@@ -266,6 +267,8 @@ export interface FormatSettings {
    * name, or the table a pivot's values come from; the table read otherwise.
    */
   readonly source?: string | Table | undefined;
+  /** The clocks of a remote source's time fields (`GridSchema.naive`); a local grid's tables have theirs. */
+  readonly clock?: ColumnFields["clock"] | undefined;
   /** The words the grid writes itself, as given: English where left out. */
   readonly messages: GridMessages;
 }
@@ -335,9 +338,24 @@ export const MIN_COLUMN_WIDTH = 32;
 export const MIN_SCROLLING_WIDTH = WIDTH;
 const LAST_DATE = 8.64e15;
 
+/** The fields columns are described by: a table's, whose time fields have a clock (`Table.clock`), or a remote schema's. */
+export type ColumnFields = Pick<Fields, "has" | "kind"> & {
+  clock?(field: string): string | undefined;
+};
+
+/** `settings` for the values of `field` of `table` (or of the remote source): where the grid gives no zone, on their own clock. */
+export function clocked(
+  settings: FormatSettings,
+  table: Pick<ColumnFields, "clock"> | undefined,
+  field: string,
+): FormatSettings {
+  const clock = settings.timeZone === undefined ? (table ?? settings).clock?.(field) : undefined;
+  return clock === undefined ? settings : { ...settings, timeZone: clock };
+}
+
 /** Checks columns against a table's fields, and says what each shows (hidden ones too), by id. */
 export function describeColumns(
-  table: Pick<Fields, "has" | "kind">,
+  table: ColumnFields,
   columns: readonly GridColumn[],
   settings: FormatSettings,
 ): Map<string, ColumnContent> {
@@ -435,12 +453,39 @@ function headingsOf(given: unknown, at: string): readonly ColumnHeading[] {
 
 /** Checks a column against a table's fields, and says what it shows; `at` names it in messages. */
 export function describeColumn(
-  table: Pick<Fields, "has" | "kind">,
+  table: ColumnFields,
   column: GridColumn,
   settings: FormatSettings,
   at: string,
 ): ColumnContent {
+  const content = contentOf(table, column, settings, at);
   const { field } = column;
+  if (content.kind !== "time" || !table.clock || settings.timeZone || table.clock(field!))
+    return content;
+  // A field without values yet has no clock: written on it from its first value on.
+  let own: ColumnContent | undefined;
+  const now = () => {
+    if (!own && table.clock!(field!)) own = contentOf(table, column, settings, at);
+    return own ?? content;
+  };
+  return {
+    ...content,
+    text: (fields, position) => now().text(fields, position),
+    format: (value) => now().format(value),
+    amount: (value) => now().amount(value),
+    key: (value) => now().key(value),
+    link: content.link && ((of, row) => now().link!(of, row)),
+  };
+}
+
+function contentOf(
+  table: ColumnFields,
+  column: GridColumn,
+  given: FormatSettings,
+  at: string,
+): ColumnContent {
+  const { field } = column;
+  const settings = field !== undefined && table.has(field) ? clocked(given, table, field) : given;
   if (field === undefined) return describeTextColumn(table, column, settings, at);
   if (!table.has(field)) throw new Error(`Unknown grid field "${field}"`);
   const kind = table.kind(field);
@@ -470,7 +515,9 @@ export function describeColumn(
     cell,
     // Written through the grid's field displays, where it has them.
     ...(settings.fields &&
-      columnDisplay(settings.fields, column, kind, settings.source ?? (table as Table), settings)),
+      (settings.source
+        ? columnDisplay(settings.fields, column, kind, settings.source, settings)
+        : columnDisplay(settings.fields, column, kind, table as Table, given))),
   };
 }
 
@@ -499,7 +546,7 @@ export function columnId(column: {
 
 /** What a column without a field shows: its `text`, checked against the table's fields. */
 function describeTextColumn(
-  table: Pick<Fields, "has" | "kind">,
+  table: ColumnFields,
   column: GridTextColumn,
   settings: FormatSettings,
   at: string,
@@ -655,7 +702,7 @@ export function valueFormatter(
   at = "",
   name = "",
 ): (value: string | number | null) => string {
-  const { locale, timeZone, missing } = settings;
+  const { locale, timeZone = "local", missing } = settings;
   if (format !== undefined) checkKind(kind, format, at, name);
   if (kind === "category") return (value) => (value === null ? missing : String(value));
   if (kind === "time") {
@@ -770,6 +817,7 @@ export function keyFormatter(
   at?: string,
   defaultFormat?: FormatSpec,
 ): (value: string | number | null) => string {
+  settings = clocked(settings, table, field);
   const write = valueFormatter(kind, settings, format ?? defaultFormat, at, field);
   if (settings.fields)
     return columnDisplay(

@@ -1384,7 +1384,7 @@ class _InOrder:
         column = self._columns.get(name)
         if column is None:
             given = self._source.column(name)
-            column = Column(given.kind, given.values[self._order], given.dictionary, given.shapes)
+            column = given.holding(given.values[self._order])
             self._columns[name] = column
         return column
 

@@ -380,5 +380,5 @@ def _take(column: Column, rows: np.ndarray) -> Column:
     )
     if column.kind in ("category", "geometry"):
         values = np.where(missing, -1, picked).astype("<i4")
-        return Column(column.kind, values, column.dictionary, column.shapes)
-    return Column(column.kind, np.where(missing, np.nan, picked).astype(column.values.dtype))
+        return column.holding(values)
+    return column.holding(np.where(missing, np.nan, picked).astype(column.values.dtype))

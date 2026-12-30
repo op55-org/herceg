@@ -53,7 +53,8 @@ export type Place = SidePlace | InsidePlace;
 
 /**
  * A place along one axis. `data` is a value on a scale (a number, a time in
- * epoch milliseconds, or a category's value); `field` reads each row's
+ * epoch milliseconds or, for annotations, as ISO 8601 text, which without
+ * an offset is on the chart's clock, or a category's value); `field` reads each row's
  * value; `fraction` is a share of a frame, 0 at its left or bottom and 1 at
  * its right or top, as in plots; `px` counts pixels from a frame's left or
  * top edge, down for y, as on screens. A fraction or pixel count may be

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypedDict, Union
 import numpy as np
 
 from ._colors import RAMP_COLORS, is_ramp_color
-from ._data import _time_ms, duration_ms, listlike
+from ._data import _time_ms, duration_ms, is_naive, listlike, time_text
 from ._errors import (
     ChartError,
     Role,
@@ -98,7 +98,7 @@ _CATEGORY_TYPES = frozenset((str, type(None)))
 
 
 def _instant(value: Any, role: str) -> float:
-    """A number, or a time as epoch milliseconds (naive datetimes are UTC)."""
+    """A number, or a time as epoch milliseconds, a naive one's as if in UTC."""
     if isinstance(value, (_dt.datetime, _dt.date)) or type(value).__name__ in (
         "datetime64",
         "Timestamp",
@@ -113,9 +113,16 @@ def _instant(value: Any, role: str) -> float:
     return number
 
 
+def _constant(value: Any, role: str) -> float | str:
+    """A constant along an axis: a number, a time as epoch milliseconds, or a
+    naive one as text, which the chart reads on its own clock."""
+    at = _instant(value, role)
+    return time_text(at) if is_naive(value) else at
+
+
 def position_domain(domain: Any, role: str, kind: str | None) -> list[Any] | None:
     """A position scale's ``domain`` as the spec takes it: its two ends
-    (numbers, or times as epoch milliseconds), or on a scale of no ``type``
+    (as ``_constant`` writes them), or on a scale of no ``type``
     (``kind``), the categories of an axis of categories in their bands'
     order, each once, None placing the missing category."""
     if domain is None:
@@ -155,7 +162,7 @@ def position_domain(domain: Any, role: str, kind: str | None) -> list[Any] | Non
             f"{role}: expected (low, high), or the categories in their order; "
             f"received {shown(domain)}"
         )
-    return [_instant(value, f"{role}[{i}]") for i, value in enumerate(values)]
+    return [_constant(value, f"{role}[{i}]") for i, value in enumerate(values)]
 
 
 def band_order(order: Any, domain: Any, kind: str | None, role: str) -> str | None:
@@ -383,7 +390,7 @@ class Ticks:
                 raise ChartError(f"Ticks values: expected a list; received {shown(self.values)}")
             return {
                 "values": [
-                    value if isinstance(value, str) else _instant(value, f"Ticks values[{i}]")
+                    value if isinstance(value, str) else _constant(value, f"Ticks values[{i}]")
                     for i, value in enumerate(self.values)
                 ]
             }

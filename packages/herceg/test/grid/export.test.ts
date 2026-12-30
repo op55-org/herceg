@@ -4,8 +4,8 @@
 // meets rows changing under it, for local, grouped, pivot, and remote grids.
 
 import { getEventListeners } from "node:events";
-import { describe, expect, it } from "vitest";
-import { count, mean } from "../../src/data/aggregations.ts";
+import { describe, expect, it, vi } from "vitest";
+import { count, mean, min } from "../../src/data/aggregations.ts";
 import { category, time } from "../../src/data/column.ts";
 import { col } from "../../src/data/expr.ts";
 import { groupRows } from "../../src/data/groups.ts";
@@ -22,6 +22,7 @@ import { memorySource } from "../../src/grid/memory.ts";
 import { createGridModel, type GridModel } from "../../src/grid/model.ts";
 import { createPivotGridModel } from "../../src/grid/pivot.ts";
 import { createRemoteGridModel } from "../../src/grid/remote.ts";
+import { createRemotePivotModel } from "../../src/grid/remote-pivot.ts";
 import type { GridSource, RowsRequest, RowsWindow } from "../../src/grid/source.ts";
 import { sparklineCell } from "../../src/grid/sparklines.ts";
 
@@ -375,6 +376,43 @@ describe("exportGrid's rows", () => {
       ["Total", "30", "5"],
     ]);
     expect(await lines(await exportGrid(model, { totals: false, headers: false }))).toHaveLength(5);
+  });
+
+  it("writes times without a zone as written, each column on its own clock", async () => {
+    const data = table({
+      day: time(["2026-01-01", "2026-01-02T09:30"]),
+      at: time(["2026-01-01T00:00Z", "2026-01-02T09:30Z"]),
+    });
+    const zoneless = (options: object) => {
+      vi.stubEnv("TZ", "Asia/Tokyo");
+      const view = rowView(data);
+      const groups = groupRows(view, { by: ["day"], ops: { first: min("day") } });
+      const model = createGridModel({
+        data: view,
+        groups,
+        columns: [{ field: "day" }, { field: "at", aggregate: "first" }],
+        locale: "en-US",
+        ...options,
+      });
+      model.setExpanded([Date.UTC(2026, 0, 1)], true);
+      return model;
+    };
+    const rows = async (model: ReturnType<typeof zoneless>, options = {}) =>
+      (await lines(await exportGrid(model, { headers: false, ...options }))).slice(0, 2);
+    expect(await rows(zoneless({}))).toEqual([
+      ["Jan 1, 2026, 00:00:00 (1)", "Jan 1, 2026, 00:00:00"],
+      ["Jan 1, 2026, 00:00:00", "Jan 1, 2026, 09:00:00"],
+    ]);
+    // Raw, a header's cell holds the group's first day, which has no zone either.
+    expect(await rows(zoneless({}), { values: "raw" })).toEqual([
+      ["2026-01-01T00:00:00.000", "2026-01-01T00:00:00.000"],
+      ["2026-01-01T00:00:00.000", "2026-01-01T00:00:00.000Z"],
+    ]);
+    expect((await rows(zoneless({ timeZone: "Asia/Tokyo" })))[1]).toEqual([
+      "Jan 1, 2026, 09:00:00",
+      "Jan 1, 2026, 09:00:00",
+    ]);
+    vi.unstubAllEnvs();
   });
 
   it("writes the view's records in its order, without group rows, and the selected ones", async () => {
@@ -905,6 +943,35 @@ describe("exportGrid of a remote grid", () => {
     await expect(exportGrid(model, { rows: "selected" })).rejects.toThrow(
       'exportGrid rows: a remote grid exports the rows it shows, not its records or selection; give rows: "shown"',
     );
+  });
+
+  it("writes a remote source's times without a zone as written", async () => {
+    // The zone the runtime's formatters are made in once, in this file.
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    const written = table({ day: time(["2026-01-01"]), at: time(["2026-01-01T00:00Z"]) });
+    const source = memorySource(written);
+    const rows = createRemoteGridModel({
+      source,
+      columns: [{ field: "day" }, { field: "at" }],
+      locale: "en-US",
+    });
+    const pivot = createRemotePivotModel({
+      source,
+      query: {
+        pivot: { by: ["day"], across: "at", aggregate: [{ op: "max", field: "day", as: "last" }] },
+      },
+      locale: "en-US",
+    });
+    pivot.setViewport(800, 600);
+    const cells = async (model: typeof rows | typeof pivot, values: "raw" | "text") =>
+      (await lines(await exportGrid(model as never, { headers: false, values })))[0];
+    const [day, morning] = ["Jan 1, 2026, 00:00:00", "Jan 1, 2026, 09:00:00"];
+    expect(await cells(rows, "text")).toEqual([day, morning]);
+    expect(await cells(pivot, "text")).toEqual([day, day]);
+    const raw = "2026-01-01T00:00:00.000";
+    expect(await cells(rows, "raw")).toEqual([raw, `${raw}Z`]);
+    expect(await cells(pivot, "raw")).toEqual([raw, raw]);
+    vi.unstubAllEnvs();
   });
 
   it("writes calendar buckets and bins by their labels, and their rows as their fields' own", async () => {

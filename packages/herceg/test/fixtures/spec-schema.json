@@ -474,10 +474,11 @@
     },
     {
       "id": "tables",
-      "text": "Tables hold what their columns' types say, and what counts their rows agrees with them: columns are of one length; times are epoch milliseconds or ISO 8601 times; category codes lie within their dictionary; geometry is nested as GeoArrow nests it (offsets start at 0, ascend, and end at the count of what they divide), at longitudes within ±540 and latitudes within ±90 degrees; a selection's rows are positions among its table's; and a dendrogram labels one leaf more than it has merges.",
+      "text": "Tables hold what their columns' types say, and what counts their rows agrees with them: columns are of one length; times are epoch milliseconds or ISO 8601 times, a column's all instants or all without a zone; category codes lie within their dictionary; geometry is nested as GeoArrow nests it (offsets start at 0, ascend, and end at the count of what they divide), at longitudes within ±540 and latitudes within ±90 degrees; a selection's rows are positions among its table's; and a dendrogram labels one leaf more than it has merges.",
       "matches": [
         "has \\d+ rows, expected",
-        "expected epoch milliseconds or an ISO 8601 time",
+        "expected an ISO 8601 time",
+        "the column holds (instants|times without a zone), and",
         "is outside the dictionary",
         "[Oo]ffsets must start at 0",
         "[Oo]ffsets decrease at entry",
@@ -1698,6 +1699,7 @@
       "matches": [
         "domain: the axis shows numbers or times; give its two ends",
         "domain\\[0\\]: expected a finite number",
+        "domain: expected two ends, each a finite number or an ISO 8601 time",
         "domain: the axis shows categories; list them in order",
         "domain: the axis shows bands of numbers or times; drop domain",
         "domains list \"\\w+\" before \"\\w+\" and after it",
@@ -1945,7 +1947,7 @@
     },
     {
       "id": "forms",
-      "reason": "Forms of an option that need another option the probe does not set: a contour of bands (no stroke or strokeWidth; two thresholds), a rule over a table (no drag), text at a place (no from, nor its label's place), labels that do not move (no leader), a facet by row or column (one of them), ticks of a calendar interval (no anchor), a guide's time formats and intervals (a time axis, where its sample names a number axis), and a segment's y of one field (its row's y is the pair; x would need one).",
+      "reason": "Forms of an option that need another option the probe does not set: a contour of bands (no stroke or strokeWidth; two thresholds), a rule over a table (no drag), text at a place (no from, nor its label's place), labels that do not move (no leader), a facet by row or column (one of them), ticks of a calendar interval (no anchor), a named value axis' domain as text (a time axis), a guide's time formats and intervals (a time axis, where its sample names a number axis), and a segment's y of one field (its row's y is the pair; x would need one).",
       "places": [
         "contour: marks\\[\\]\\.(stroke|strokeWidth|thresholds(\\[\\])?)",
         "segment: marks\\[\\]\\.y",
@@ -1954,6 +1956,7 @@
         "text: marks\\[\\]\\.(from|label\\.place)(\\..*)?",
         "chart: facet(\\..*)?",
         "chart: x\\.ticks\\.anchor",
+        "chart: yAxes\\[\\]\\.domain",
         "chart: guides\\[\\]\\.(layers\\[\\]\\.)?(format|ticks)"
       ]
     },

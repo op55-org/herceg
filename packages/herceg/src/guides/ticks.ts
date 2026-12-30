@@ -406,10 +406,10 @@ function generator(
         throw new TypeError(
           `${path}: the function returned ${String(out)}; return a list of values`,
         );
-      return within(values(out, type, path), ticker, breaks);
+      return within(values(kit, out, context, path), ticker, breaks);
     };
   if ("values" in ticks) {
-    const given = values(ticks.values, type, `${path}.values`);
+    const given = values(kit, ticks.values, context, `${path}.values`);
     return (ticker) => within(given, ticker, breaks);
   }
   const { every, anchor } = ticks;
@@ -656,15 +656,25 @@ function withinHours(
   return out;
 }
 
-/** A list of tick values as numbers: Dates in milliseconds; categories refused. */
-function values(list: readonly unknown[], type: AxisType, path: string): number[] {
+/** A list of tick values as numbers: Dates in milliseconds, and on a time axis ISO 8601 text; categories refused. */
+function values(
+  kit: GuideKit,
+  list: readonly unknown[],
+  { type, zone }: AxisContext,
+  path: string,
+): number[] {
   if (list.length > MOST_VALUES)
     throw new RangeError(`${path}: ${list.length} values; give at most ${MOST_VALUES}`);
   return list.map((value, i) => {
-    const n = value instanceof Date ? value.getTime() : value;
+    const time = type === "time" && typeof value === "string";
+    const n = time
+      ? kit.constantTime(value, zone)
+      : value instanceof Date
+        ? value.getTime()
+        : value;
     if (typeof n !== "number" || !Number.isFinite(n))
       throw new TypeError(
-        `${path}[${i}]: expected a finite number${type === "time" ? ", epoch milliseconds, or a Date" : ""}; received ${typeof n === "string" ? JSON.stringify(n) : String(n)}`,
+        `${path}[${i}]: expected a finite number${type === "time" ? ", epoch milliseconds, a Date, or an ISO 8601 time" : ""}; received ${typeof value === "string" ? JSON.stringify(value) : String(value)}`,
       );
     if (type === "log" && !(n > 0))
       throw new RangeError(`${path}[${i}]: ${n} is not on a log axis; give values above 0`);

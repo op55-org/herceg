@@ -15,7 +15,7 @@
 // restriction, a reset) computes every group again, changing the tables only
 // where their values changed.
 
-import { type ColumnInput, category, time } from "./column.ts";
+import { type ColumnInput, category, timeOn } from "./column.ts";
 import {
   type ContributorLink,
   type LinkedRecord,
@@ -1880,7 +1880,7 @@ export class RowGroups<
     return this.#children;
   }
 
-  /** A level's groups `from` to `to` as columns: labels for category keys, numbers for the rest, tagged with their kinds for a new table. */
+  /** A level's groups `from` to `to` as columns: labels for category keys, numbers for the rest, times on their field's clock; labels tagged for a new table. */
   #columns(level: GroupLevel, from: number, to: number, tagged: boolean) {
     const levels = this.#levels;
     const fields = this.#fields;
@@ -1890,7 +1890,7 @@ export class RowGroups<
     for (let i = 0; i < groups.length; i++) groups[i] = from + i;
     for (let depth = level.depth; depth >= 0; depth--) {
       const at = levels[depth]!;
-      const { kind } = fields[depth]!;
+      const { name, kind } = fields[depth]!;
       if (kind === "category") {
         const labels = Array.from(groups, (group) => at.values[group] as string | null);
         keys[depth] = tagged ? category(labels) : labels;
@@ -1898,7 +1898,7 @@ export class RowGroups<
         const values = new Float64Array(groups.length);
         for (let i = 0; i < groups.length; i++)
           values[i] = (at.values[groups[i]!] as number | null) ?? Number.NaN;
-        keys[depth] = tagged && kind === "time" ? time(values) : values;
+        keys[depth] = kind === "time" ? timeOn(this.#source.clock(name), values) : values;
       }
       for (let i = 0; depth > 0 && i < groups.length; i++) groups[i] = at.parents[groups[i]!]!;
     }

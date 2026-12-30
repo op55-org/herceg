@@ -25,6 +25,7 @@ import {
 } from "./column-order.ts";
 import {
   type CellValue,
+  clocked,
   describeColumn,
   EMPTY_CELL,
   type FormatSettings,
@@ -35,7 +36,7 @@ import {
 import { digitsWriter, remoteResultWriter, writingDigits } from "./digits.ts";
 import { decodeKey, encodeKey, groupingId, groupLevels, type Key } from "./group-keys.ts";
 import { type KeyWriter, keyWriter } from "./group-labels.ts";
-import { declaredAggregate } from "./named-aggregates.ts";
+import { aggregateClock, declaredAggregate, levelClock } from "./named-aggregates.ts";
 import type { PivotColumnOptions, PivotRowColumnOptions } from "./pivot.ts";
 import { pivotTotals } from "./pivot-query.ts";
 import {
@@ -71,6 +72,8 @@ export type PivotTarget =
 interface AggregateColumns extends AggregateColumn {
   /** What names the aggregate in ids: its operation and field, or the source's name for it, and its name in the query. */
   readonly identity: readonly (string | null)[];
+  /** The clock of its results, where they are times (see `Table.clock`). */
+  readonly clock: string | undefined;
 }
 
 /** What writes a pivot's columns, as of one query and one state of the grid's settings. */
@@ -82,6 +85,7 @@ export interface PivotWriters {
     readonly field: string;
     readonly described: Described;
     readonly write: KeyWriter;
+    readonly clock: string | undefined;
   }[];
   /** The grouping across, as ids name it: another unit, zone, or bin is another column. */
   readonly grouping: string;
@@ -134,6 +138,7 @@ export function pivotWriters(
       field,
       described: { title: content.title, content: shown, width },
       write: keyWriter(level, kinds[field]!, settings, content),
+      clock: levelClock(level, schema),
     };
   });
   const aggregates = pivot.aggregate.map((aggregate): AggregateColumns => {
@@ -148,6 +153,7 @@ export function pivotWriters(
           ? ["aggregate", aggregate.aggregate, as]
           : [aggregate.op, aggregate.field ?? null, as],
       kind: aggregateKind(aggregate, schema),
+      clock: aggregateClock(aggregate, schema),
       several: write.several ?? settings.messages.several ?? SEVERAL,
       // A named aggregate is titled as a field is: by its display's label.
       title:
@@ -200,6 +206,7 @@ function aggregateWriter(
   const as = aggregateAs(aggregate);
   const kind = aggregateKind(aggregate, schema);
   const at = `${settings.surface} aggregates${keyPath(as)}.format`;
+  if (aggregate.field !== undefined) settings = clocked(settings, undefined, aggregate.field);
   const plain = valueFormatter(kind, settings, format, at, as);
   if (aggregate.op === undefined)
     return remoteResultWriter(null, aggregate, schema, settings, format, plain);
@@ -275,6 +282,16 @@ function totalId(column: AggregateColumns): string {
 /** A read cell: what it holds, and its text. */
 export type PivotCell = CellValue & { readonly text: string };
 
+/** The clock of the times `target`'s cells hold (see `Table.clock`). */
+export function clockOf(
+  { down, aggregates }: PivotWriters,
+  target: PivotTarget | undefined,
+): string | undefined {
+  return (
+    target && (target.kind === "down" ? down[target.level] : aggregates[target.aggregate])!.clock
+  );
+}
+
 const ABSENT: PivotCell = { state: "absent", value: undefined, kind: null, records: 0, text: "" };
 
 /** What `target`'s cell holds in row `row` of a window of `heads`; `cells` are of its key's block, for a cell under a key. */
@@ -348,13 +365,14 @@ export function pivotTotalsRow(
   meta: PivotMeta,
   size: number,
   totalsAt: (place: number) => Results | null | undefined,
-): Pick<TotalsSource, "writer" | "read"> {
+): Pick<TotalsSource, "writer" | "read" | "clock"> {
   const width = writers.aggregates.length;
   return {
     writer: ({ id }) => {
       const target = targets.get(id);
       return !target || target.kind === "down" ? null : writers.aggregates[target.aggregate]!.write;
     },
+    clock: ({ id }) => clockOf(writers, targets.get(id)),
     read: ({ id }) => {
       const target = targets.get(id);
       if (!target || target.kind === "down") return EMPTY_CELL;

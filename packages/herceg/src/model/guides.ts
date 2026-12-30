@@ -24,7 +24,7 @@ import {
   wholeFirst,
 } from "../format/format.ts";
 import { shareFormatter } from "../format/share.ts";
-import { fromWall, toWall } from "../format/zone.ts";
+import { constantTime, fromWall, toWall } from "../format/zone.ts";
 import type { ChartAxisOptions } from "../guides/options.ts";
 import { aligned } from "../layout/place.ts";
 import {
@@ -103,7 +103,7 @@ import type { Say } from "./messages.ts";
 import type { ChartConfig, DrawnAxes } from "./model.ts";
 import type { MarkOmissions } from "./omissions.ts";
 import type { PanelSplit, YLabelRoom } from "./panel-layout.ts";
-import { type ScaleName, unsuitedDomain } from "./scales.ts";
+import { domainEnds, type ScaleName, unsuitedDomain } from "./scales.ts";
 import type { ChartStyles } from "./styles.ts";
 
 /**
@@ -149,6 +149,8 @@ export const GUIDE_KIT = {
   wholeFirst,
   toWall,
   fromWall,
+  constantTime,
+  domainEnds,
   utcDate,
   chooseInterval,
   timeTicks,

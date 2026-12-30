@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime as _dt
 import functools
 import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, fields
 from typing import Any, Literal, get_args
@@ -17,7 +18,7 @@ from typing import Any, Literal, get_args
 import numpy as np
 
 from ._colors import is_color
-from ._data import _time_ms, duration_ms, listlike
+from ._data import _time_ms, duration_ms, is_naive, listlike, time_text
 from ._derive import Cap, Condition, Expr
 from ._errors import (
     ChartError,
@@ -926,7 +927,8 @@ class DataPosition:
         elif isinstance(self.value, str):
             spec = {"data": self.value}
         else:
-            spec = {"data": instant(self.value, "DataPosition value")}
+            place = constant(self.value, "DataPosition value")
+            spec = place if isinstance(place, dict) else {"data": place}
         spec["scale"] = scale
         spec["offset"] = _offset(self.offset, "DataPosition")
         return set_only(spec)
@@ -949,6 +951,23 @@ def instant(value: Any, role: str) -> float:
         raise ChartError(f"{role}: expected a datetime; received {shown(value)}, no time")
     return ms
 
+
+def constant(value: Any, role: str) -> Any:
+    """A constant's place on an axis as the spec takes it: ``instant``, or a
+    naive datetime as text, which the chart reads on its own clock."""
+    at = instant(value, role)
+    return {"data": time_text(at)} if is_naive(value) else at
+
+
+def is_constant(place: Any) -> bool:
+    """Whether a spec's place is a number or a time, not a category's or a field's."""
+    if isinstance(place, dict):
+        data = place.get("data")
+        return len(place) == 1 and isinstance(data, str) and _DATED.match(data) is not None
+    return isinstance(place, (int, float)) and not isinstance(place, bool)
+
+
+_DATED = re.compile(r"\d{4}-\d\d-\d\d")
 
 #: Where a place on an item's box is along an axis: its start (left or top), center, or end.
 ItemAt = Literal["start", "center", "end"]
@@ -1093,13 +1112,14 @@ RowPosition = Fraction | Pixels | DataPosition
 
 
 def coordinate_spec(value: Any, role: str) -> Any:
-    """A place as the spec takes it: column names pass through, datetimes
-    become epoch milliseconds, and coordinates their tagged forms."""
+    """A place as the spec takes it: column names pass through, aware
+    datetimes become epoch milliseconds, naive ones text, and coordinates
+    their tagged forms."""
     if value is None or isinstance(value, str):
         return value
     if isinstance(value, (Fraction, Pixels, DataPosition, ItemCoordinate)):
         return value._spec()
-    return instant(value, role)
+    return constant(value, role)
 
 
 def coordinate_field(value: Any) -> str | None:

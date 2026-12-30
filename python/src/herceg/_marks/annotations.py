@@ -20,6 +20,7 @@ from .._encoding import (
     coordinate_spec,
     encodings_spec,
     fraction_option,
+    is_constant,
     item_fields,
     label_spec,
     pixels_option,
@@ -143,7 +144,7 @@ def rule(
                 "rule drag: rules over a table move with their rows; drag a rule of a value"
             )
         axis_name = "x" if x is not None else "y"
-        if isinstance(place[axis_name], bool) or not isinstance(place[axis_name], (int, float)):
+        if not is_constant(place[axis_name]):
             raise ChartError(
                 "rule drag: a dragged rule stands at a number or a date along its axis; "
                 f"give {axis_name} one"

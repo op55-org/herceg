@@ -90,7 +90,7 @@ createChart(document.querySelector("#chart")!, {
   interaction: { zoom: "x" }, // drag pans; Ctrl/⌘ + wheel or a pinch zooms
 });
 
-latency.appendRow({ time: Date.parse("2026-01-04"), p50: 131, p99: 302 }); // draws on the next frame
+latency.appendRow({ time: "2026-01-04", p50: 131, p99: 302 }); // draws on the next frame
 ```
 
 ```tsx

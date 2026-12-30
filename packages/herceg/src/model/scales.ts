@@ -6,6 +6,7 @@
 // to panels, so one subplot can put categories on its y axis while another
 // puts numbers on its own.
 
+import { constantTime, type TimeZone } from "../format/zone.ts";
 import type { ChartAxisOptions } from "../guides/options.ts";
 import type { Mark } from "../marks/mark.ts";
 import { takes, wrongKind } from "../options/kinds.ts";
@@ -56,18 +57,30 @@ export interface InstanceOf {
   mixed?: ((numbers: Mark, categories: Mark) => Error) | undefined;
 }
 
-/** The categories a position `domain` lists, in their bands' order; undefined for two ends, or none. */
+/** The categories a position `domain` lists, in their bands' order; undefined for ends (a number is one), or none. */
 export function listedCategories(
   domain: AxisSpec["domain"],
 ): readonly (string | null)[] | undefined {
-  return domain?.length && typeof domain[0] !== "number"
+  return domain?.length && typeof domain[0] !== "number" && typeof domain[1] !== "number"
     ? (domain as readonly (string | null)[])
     : undefined;
 }
 
-/** A position `domain`'s two ends; undefined for none, or for categories. */
-export function domainEnds(domain: AxisSpec["domain"]): readonly [number, number] | undefined {
-  return typeof domain?.[0] === "number" ? (domain as readonly [number, number]) : undefined;
+/**
+ * A position `domain`'s two ends; undefined for none, or for a list of
+ * anything else. On a time axis, in `zone`, each may be ISO 8601 text
+ * (`constantTime`).
+ */
+export function domainEnds(
+  domain: AxisSpec["domain"],
+  zone?: TimeZone,
+): readonly [number, number] | undefined {
+  if (domain?.length !== 2) return undefined;
+  // By index, so that a hole in the list is an end missing.
+  const ends = Array.from(domain as readonly unknown[], (end) =>
+    zone && typeof end === "string" ? constantTime(end, zone) : end,
+  );
+  return ends.every(Number.isFinite) ? (ends as [number, number]) : undefined;
 }
 
 /**
@@ -127,13 +140,15 @@ export function instanceType(
       throw new Error(
         `${settingsAt(where)}.type: the axis shows categories; drop "${declared.type}"`,
       );
-    if (domainEnds(declared?.domain)) throw unsuitedDomain(settingsAt(where), false);
+    if (declared?.domain?.length && !listedCategories(declared.domain))
+      throw unsuitedDomain(settingsAt(where), false);
     return "band";
   }
+  const type = declared?.type ?? (kinds.includes("time") ? "time" : "linear");
   const domain = declared?.domain;
-  if (domain && !(domain.length === 2 && domain.every(Number.isFinite)))
+  if (domain && !domainEnds(domain, type === "time" ? "UTC" : undefined))
     throw unsuitedDomain(settingsAt(where), true);
-  return declared?.type ?? (kinds.includes("time") ? "time" : "linear");
+  return type;
 }
 
 /**

@@ -17,11 +17,13 @@ import {
   type GridSchema,
   groupField,
   resultKinds,
+  schemaFields,
 } from "./query.ts";
 import { checkTotals, checkWindow } from "./remote-checks.ts";
 import { later, ownColumns } from "./remote-requests.ts";
 import {
   groupCell,
+  groupClock,
   groupTexts,
   leafText,
   totalsOf as remoteTotals,
@@ -107,6 +109,7 @@ export function readRemote(read: RemoteRead): RowsRead {
     );
   if (read.expired) throw snapshotExpired(at, "rows'");
   const by = (query.group?.by ?? []).map(groupField);
+  const { clock } = schemaFields(schema);
   const label = read.layout[0]?.id;
   const texts =
     by.length > 0 && !raw ? groupTexts(read.layout, query, read.settings, schema, columns) : [];
@@ -263,13 +266,20 @@ export function readRemote(read: RemoteRead): RowsRead {
       if (raw && !list.leaf) {
         const { parent } = list;
         const first = column.id === label;
-        rawCell(cells, plain, c, groupCell(column, data, fields, row, parent, by, schema, first));
+        const cell = groupCell(column, data, fields, row, parent, by, schema, first);
+        rawCell(cells, plain, c, cell, groupClock(column, parent.length, query, schema, first));
       } else if (raw && column.field !== null)
-        rawCell(cells, plain, c, {
-          value: windowValue(fields, column.field, row),
-          kind: column.kind,
-          digits: data.digits?.[column.field]?.[row],
-        });
+        rawCell(
+          cells,
+          plain,
+          c,
+          {
+            value: windowValue(fields, column.field, row),
+            kind: column.kind,
+            digits: data.digits?.[column.field]?.[row],
+          },
+          clock(column.field),
+        );
       else
         textCell(
           cells,

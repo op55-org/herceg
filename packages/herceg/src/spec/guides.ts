@@ -12,7 +12,7 @@ import type {
   SymbolName,
 } from "./encoding.ts";
 import type { Place, Side } from "./place.ts";
-import type { CategoryOrder, Dash, ScaleScope } from "./spec.ts";
+import type { CategoryOrder, Dash, ScaleScope, TextFirst, TextLast } from "./spec.ts";
 import type { SeriesPair } from "./state.ts";
 import type { AxisStyles, LegendStyles, TextStyle } from "./style.ts";
 
@@ -354,11 +354,11 @@ export interface ScaleSpec {
   /** Inferred from the data when omitted: time fields get "time". */
   type?: "linear" | "log" | "time";
   /**
-   * Fixed domain: its two ends (epoch milliseconds for times), or for x and
-   * y, the categories of an axis of categories in their bands' order (see
+   * Fixed domain: its two ends (for times epoch milliseconds or ISO 8601
+   * text, as the short forms take), or for x and y, the categories of an axis of categories in their bands' order (see
    * the short forms).
    */
-  domain?: readonly [number, number] | CategoryOrder;
+  domain?: readonly [number, number] | TextFirst | TextLast | CategoryOrder;
   /** For x and y over categories, "rows": bands in the order the rows give them (see the short forms). */
   order?: "rows";
   /** Extend the domain to round values (see the short forms). */

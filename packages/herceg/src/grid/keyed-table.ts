@@ -2,7 +2,7 @@
 // table's rows with each bucketed or binned level's keys in a column of
 // their own, which its groups group by.
 
-import { type ColumnInput, encodedCategory, time } from "../data/column.ts";
+import { type ColumnInput, encodedCategory, timeOn } from "../data/column.ts";
 import { compileExpression, type Expression } from "../data/expression.ts";
 import { type Table, table as tableOf } from "../data/table.ts";
 import { type GroupLevel, keyOf } from "./group-keys.ts";
@@ -37,7 +37,10 @@ export function keyedTable(
       if (!read.has(field)) continue;
       const { codes, dictionary } = table.categories(field);
       columns[field] = encodedCategory(codes, dictionary);
-    } else columns[field] = kind === "time" ? time(table.numbers(field)) : table.numbers(field);
+    } else {
+      const values = table.numbers(field);
+      columns[field] = kind === "time" ? timeOn(table.clock(field), values) : values;
+    }
   }
   const names = new Set<string>([...table.fields(), ...taken]);
   const apart = (field: string) => {
@@ -59,7 +62,7 @@ export function keyedTable(
       if (level.kind === "bin" && Number.isNaN(keys[row]!) && Number.isFinite(value))
         throw binError(level, value);
     }
-    columns[name] = level.kind === "bucket" ? time(keys) : keys;
+    columns[name] = level.kind === "bucket" ? timeOn(level.timeZone, keys) : keys;
     return name;
   });
   const extraName = extra === undefined ? "" : apart("extra");

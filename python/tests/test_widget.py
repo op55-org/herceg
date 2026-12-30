@@ -288,6 +288,28 @@ def test_a_browser_connecting_while_a_thread_streams_gets_whole_rows():
     assert [content["revision"] for content, _ in browser.messages] == list(range(1, 299))
 
 
+def test_appended_times_have_a_zone_as_the_columns_do():
+    moment = dt.datetime(2026, 1, 1)
+    aware = moment.replace(tzinfo=dt.UTC)
+    for held, other in ((moment, aware), (aware, moment)):
+        live = hg.line({"t": [held], "v": [1]}, x="t", y="v").widget()
+        with pytest.raises(hg.ChartError, match=r"widget.append rows: column 't' holds times with"):
+            live.append({"t": [other], "v": [2]})
+        with pytest.raises(
+            hg.ChartError, match=r"widget.replace rows: column 't' holds times with"
+        ):
+            live.replace({"t": [other], "v": [2]})
+        live.append({"t": [held, None], "v": [2, 3]})
+        # What it held decides, once those times are gone.
+        live.replace({"t": [None], "v": [2]})
+        with pytest.raises(hg.ChartError, match=r"column 't' holds times with"):
+            live.append({"t": [other], "v": [2]})
+        # One that has held none takes either.
+        missing = hg.Chart({"t": pd.Series([None], dtype="datetime64[ns, UTC]"), "v": [1]})
+        live = missing.line(x="t", y="v").widget()
+        live.append({"t": [held], "v": [2]})
+
+
 def test_append_and_replace_reach_tables_of_other_marks():
     events = {"at": [1.0], "name": ["deploy"]}
     widget = (
@@ -1058,12 +1080,15 @@ def test_item_moves_reach_python_as_events_and_rules_move_by_update_rule():
         "type": "rule",
         "mark": 2,
         "axis": "x",
-        "value": 1767229200000.0,
+        "value": {"data": "2026-01-01T01:00:00"},
         "revision": 1,
     }
     widget.update_rule("limit", y=2.5)
     spec = widget.get_state()["_chart"]["spec"]
-    assert [mark.get("x", mark.get("y")) for mark in spec["marks"][1:]] == [2.5, 1767229200000.0]
+    assert [mark.get("x", mark.get("y")) for mark in spec["marks"][1:]] == [
+        2.5,
+        {"data": "2026-01-01T01:00:00"},
+    ]
     assert spec["marks"][1]["drag"] is True
     nope = 'widget.update_rule id: "nope" is no rule\'s id; the rules with ids are "limit", "la'
     with pytest.raises(ValueError, match=nope):

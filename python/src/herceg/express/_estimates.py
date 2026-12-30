@@ -477,7 +477,7 @@ def lineplot(
         return _lines_of_rows(
             variables,
             rows,
-            (position, pv, pc.kind),
+            (position, pv, pc),
             (value, vv),
             along,
             series,
@@ -521,7 +521,7 @@ def lineplot(
         out[high].append(hi)
         out[count].append(len(members))
     table = keyed_table(variables, keys)
-    table[position] = number_column(out[position], pc.kind)
+    table[position] = number_column(out[position], pc)
     table[estimated] = number_column(out[estimated])
     interval = aggregation.interval
     if interval is not None:
@@ -791,7 +791,7 @@ def _with_legends(
 def _lines_of_rows(
     variables: Mapping[str, Levels],
     rows: np.ndarray,
-    positions: tuple[str, np.ndarray, str],
+    positions: tuple[str, np.ndarray, Column],
     value_values: tuple[str, np.ndarray],
     along: str,
     series: str | None,
@@ -810,7 +810,7 @@ def _lines_of_rows(
     """lineplot without an estimator: the complete `rows` joined in the
     order of their positions (or as given), with `units` one line per unit
     of each series."""
-    (position, pv, p_kind), (value, vv) = positions, value_values
+    (position, pv, pc), (value, vv) = positions, value_values
     if sort:
         rows = rows[np.argsort(pv[rows], kind="stable")]
     lines = ""
@@ -820,7 +820,7 @@ def _lines_of_rows(
         rows = rows[np.lexsort((ranks[rows], *reversed(keys)))]
         lines = f", one line per {units}"
     table = rows_table(variables, rows)
-    table[position] = number_column(pv[rows], p_kind)
+    table[position] = number_column(pv[rows], pc)
     table[value] = number_column(vv[rows])
     carry(table, outputs.rows(rows))
     drawn = table
@@ -829,10 +829,7 @@ def _lines_of_rows(
         # breaks the line there.
         ends = np.flatnonzero(np.diff(ranks[rows]) != 0) + 1
         at = np.insert(np.arange(len(rows)), ends, ends - 1)
-        drawn = {
-            name: Column(column.kind, column.values[at], column.dictionary)
-            for name, column in table.items()
-        }
+        drawn = {name: column.holding(column.values[at]) for name, column in table.items()}
         broken = drawn[value].values.copy()
         broken[ends + np.arange(len(ends))] = np.nan
         drawn[value] = number_column(broken)
@@ -1135,7 +1132,7 @@ class _CategoryEstimates:
             if name not in table:
                 missing = np.nan if column.values.dtype.kind == "f" else -1
                 values = np.append(column.values, np.array([missing], column.values.dtype))
-                table[name] = Column(column.kind, values[rows], column.dictionary)
+                table[name] = column.holding(values[rows])
         return table
 
     def of_series(self, table: dict[str, Column], levels: Sequence[int]) -> dict[str, Column]:

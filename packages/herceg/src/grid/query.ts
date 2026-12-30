@@ -40,7 +40,10 @@ export type RowKey = string | number;
  * is each record's own, unique and unchanging across queries; without one,
  * rows can be read and selected by condition, not one by one. `version`
  * changes when the fields do. `aggregates` are those the source computes
- * by name, which queries ask for as `{ aggregate: name }`.
+ * by name, which queries ask for as `{ aggregate: name }`. `naive` names
+ * the time fields whose times have no zone, such as dates: epoch
+ * milliseconds of their parts in UTC, which grids show and export as
+ * written; the others are instants (see `Table.clock`).
  *
  * `textOrder` says how the source orders labels: by UTF-16 code units
  * ("utf16", the default, as the local grid does), or by an order of its
@@ -64,6 +67,7 @@ export interface GridSchema<S extends Schema = Schema> {
   readonly fields: Readonly<S>;
   readonly key: (keyof S & string) | null;
   readonly aggregates?: readonly GridNamedAggregate[] | undefined;
+  readonly naive?: readonly TimeField<S>[] | undefined;
   readonly textOrder?: "utf16" | "source" | undefined;
   readonly textEquality?: "identical" | "source" | undefined;
   readonly infinities?: boolean | undefined;
@@ -652,12 +656,15 @@ export function expressionFields(expression: Expression | undefined): string[] {
  * A schema's fields as expressions read them, holding no rows: what
  * queries and conditions are checked against.
  */
-export function schemaFields(schema: GridSchema): Fields {
+export function schemaFields(
+  schema: GridSchema,
+): Fields & { clock(name: string): string | undefined } {
   const names = Object.keys(schema.fields);
   return {
     fields: () => names,
     has: (name) => Object.hasOwn(schema.fields, name),
     kind: (name) => schema.fields[name]!,
+    clock: (name) => (schema.naive?.includes(name) ? "UTC" : undefined),
     numbers: () => new Float64Array(0),
     categories: () => ({ codes: new Int32Array(0), dictionary: [] }),
   };

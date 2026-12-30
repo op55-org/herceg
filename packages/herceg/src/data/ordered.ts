@@ -9,9 +9,11 @@ import {
   category,
   encodedCategory,
   type NumericArray,
+  type TimeInput,
   type TimeValue,
-  time,
+  timeOn,
   toMilliseconds,
+  untagged,
 } from "./column.ts";
 import { geometryOf } from "./geometry.ts";
 import { popcount, type SparseRows } from "./row-set.ts";
@@ -191,7 +193,8 @@ export class OrderedTable<S extends Schema = Schema> extends Table<S> implements
    */
   override append(batch: Batch<S>): void {
     const field = this.orderBy as string;
-    const given = (batch as Record<string, ArrayLike<unknown>>)[field];
+    const input = (batch as Record<string, ArrayLike<unknown>>)[field];
+    const given = input && untagged(input)[0];
     if (given)
       for (let i = 0; i < given.length; i++) {
         const value = given[i];
@@ -204,7 +207,7 @@ export class OrderedTable<S extends Schema = Schema> extends Table<S> implements
     const arrived = given?.length ?? 0;
     // Batches append refuses (fields of other lengths) are taken whole, to be refused there.
     const whole = Object.values(batch as Record<string, ArrayLike<unknown>>).every(
-      (values) => values.length === arrived,
+      (values) => untagged(values)[0].length === arrived,
     );
     const kept = given && whole ? this.#kept(given) : undefined;
     // A transaction's earlier rows may have been read since: rows moved
@@ -271,7 +274,7 @@ export class OrderedTable<S extends Schema = Schema> extends Table<S> implements
           : kind === "category"
             ? category([])
             : kind === "time"
-              ? time([])
+              ? timeOn(this.clock(field), [])
               : new Float64Array(0);
     }
     const given = new Table(empty);
@@ -465,7 +468,7 @@ function reordered(table: Table, order: Uint32Array): Record<string, ColumnInput
       columns[field] = geometryOf(set, at(codes));
     } else {
       const values = at(table.numbers(field));
-      columns[field] = kind === "time" ? time(values) : values;
+      columns[field] = kind === "time" ? timeOn(table.clock(field), values) : values;
     }
   }
   return columns;
@@ -516,16 +519,20 @@ function stableOrder(values: ArrayLike<number>, from = 0, to = values.length): U
 }
 
 /** A batch's rows at `rows`, every field's. */
-function taken(batch: object, rows: Uint32Array): Record<string, ArrayLike<unknown>> {
-  const out: Record<string, ArrayLike<unknown>> = Object.create(null);
-  for (const [field, values] of Object.entries(batch as Record<string, ArrayLike<unknown>>)) {
+function taken(batch: object, rows: Uint32Array): Record<string, ArrayLike<unknown> | TimeInput> {
+  const out: Record<string, ArrayLike<unknown> | TimeInput> = Object.create(null);
+  for (const [field, input] of Object.entries(batch as Record<string, ArrayLike<unknown>>)) {
+    const [values, clock] = untagged(input);
     if (ArrayBuffer.isView(values)) {
       const typed = new (values.constructor as new (length: number) => NumericArray)(rows.length);
       rows.forEach((row, k) => {
         typed[k] = values[row] as number;
       });
-      out[field] = typed;
-    } else out[field] = Array.from(rows, (row) => values[row]);
+      out[field] = clock ? timeOn(clock, typed) : typed;
+    } else {
+      const picked = Array.from(rows, (row) => values[row]);
+      out[field] = clock ? timeOn(clock, picked as TimeInput["values"]) : picked;
+    }
   }
   return out;
 }

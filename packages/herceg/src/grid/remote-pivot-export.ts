@@ -31,6 +31,7 @@ import {
 import type { GridPivotQuery, GridSchema } from "./query.ts";
 import { snapshotExpired, sourceFailure } from "./remote-export.ts";
 import {
+  clockOf,
   describePivot,
   type PivotTarget,
   type PivotWriters,
@@ -171,7 +172,7 @@ export function readPivot(read: RemotePivotRead): RowsRead {
     reads.forEach((target, c) => {
       const of = target?.kind === "across" ? windows.get(blockOf(target.key))!.cells : null;
       const cell = target && pivotCell(writers, target, heads, of, row);
-      if (raw && cell) rawCell(cells, plain, c, cell);
+      if (raw && cell) rawCell(cells, plain, c, cell, clockOf(writers, target));
       else textCell(cells, plain, c, cell ? cell.text : "");
     });
     next++;

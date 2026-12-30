@@ -75,7 +75,7 @@ import {
   viewportStatePayload,
 } from "./events.ts";
 import { planeKeys } from "./planes.ts";
-import { resetColumns } from "./tables.ts";
+import { numbersOf, resetColumns } from "./tables.ts";
 
 /** The parts of an anywidget model this module uses. */
 export interface Model {
@@ -225,7 +225,7 @@ export type Update = { revision: number } & (
   | { type: "pin"; pinned: PinPayload | null; origin?: string }
   | { type: "rows"; table: string; channel: string; selection: RowsPayload | null; origin?: string }
   /** Python moved a rule (`update_rule`): the mark's index in the spec, the axis, and its value. */
-  | { type: "rule"; mark: number; axis: "x" | "y"; value: number }
+  | { type: "rule"; mark: number; axis: "x" | "y"; value: number | { data: string } }
 );
 
 interface View {
@@ -898,7 +898,7 @@ class Widget {
    * (`update_rule`): every display draws it there, and a chart loaded later
    * from the spec kept here.
    */
-  #moveRule(mark: number, axis: "x" | "y", value: number) {
+  #moveRule(mark: number, axis: "x" | "y", value: number | { data: string }) {
     const marks = [...((this.#structure.marks as Record<string, unknown>[] | undefined) ?? [])];
     if (!marks[mark] || !this.#config) return;
     marks[mark] = { ...marks[mark], [axis]: value };
@@ -1579,7 +1579,7 @@ function appendBatch(table: Table, rows: Table): Parameters<Table["append"]>[0] 
     // Python sends tables of shapes whole (replace), never appended.
     if (table.kind(field) === "geometry") throw new Error(`Field "${field}" holds shapes`);
     if (table.kind(field) !== "category") {
-      batch[field] = rows.numbers(field);
+      batch[field] = numbersOf(rows, field);
       continue;
     }
     const { codes, dictionary } = rows.categories(field);

@@ -6,7 +6,7 @@ import * as options from "./check.ts";
 import { checkMessages } from "./messages.ts";
 import type { ChartCheck } from "./refuse.ts";
 
-export { checkOptions, PDF_KEYS, SNAPSHOT_KEYS } from "./check.ts";
+export { checkOptions, clockInfo, PDF_KEYS, SNAPSHOT_KEYS } from "./check.ts";
 
 export const checkChart: ChartCheck = (where, given, refusal, whole) => {
   options.checkChart(where, given, refusal, whole);

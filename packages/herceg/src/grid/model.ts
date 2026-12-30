@@ -53,6 +53,7 @@ import {
   type ColumnContent,
   cellText,
   checkKeys,
+  clocked,
   columnId,
   describeColumns,
   type FormatSettings,
@@ -344,6 +345,8 @@ export interface GridPivot {
   looks(settings: LookSettings): PivotLooks;
   /** What the cell of column `column` in pivot row `row` holds. */
   read(column: string, row: number): CellValue;
+  /** The clock of the times `column` holds (see `Table.clock`). */
+  clock(column: PlacedColumn): string | undefined;
 }
 
 /** A model's looks, compiled (see grid/looks.ts). */
@@ -1392,13 +1395,20 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
         const aggregate = totals!.aggregates.find(({ name }) => name === column.content.aggregate);
         if (!aggregate) return null;
         const { name, op, field } = aggregate;
-        return aggregateWriter(column, op, field, totals!.table.kind(name as never), this.settings);
+        const table = totals!.table as Table;
+        const settings = clocked(this.settings, table, name);
+        return aggregateWriter(column, op, field, table.kind(name), settings);
       },
       read: ({ id, content }) => {
         if (pivot) return pivot.total(id)!;
         const name = content.aggregate!;
         const kind = (totals!.table as Table).kind(name) as "number" | "time" | "category";
         return resultCell(totals!.result(name), kind);
+      },
+      clock: (column) => {
+        if (pivot) return pivot.clock(column);
+        const { aggregate } = column.content;
+        return aggregate === undefined ? undefined : (totals!.table as Table).clock(aggregate);
       },
       look: ({ id }) => {
         const looks = this.#currentLooks();

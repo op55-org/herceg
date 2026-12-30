@@ -5241,7 +5241,8 @@ def _column_spec(column: Column, buffers: list[bytes]) -> dict[str, Any]:
     if column.kind == "category":
         return {"type": "category", "codes": index, "dictionary": list(column.dictionary)}
     dtype = "float32" if column.values.dtype.itemsize == 4 else "float64"
-    return {"type": column.kind, "dtype": dtype, "buffer": index}
+    naive = {"naive": True} if column.naive else {}
+    return {"type": column.kind, "dtype": dtype, "buffer": index, **naive}
 
 
 def _check_axis_dict(axis: Any, at: str) -> None:

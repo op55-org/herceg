@@ -21,6 +21,7 @@ import {
 import { cellDigits, type DigitsWriter, digitsWriter, remoteResultWriter } from "./digits.ts";
 import { groupLevels } from "./group-keys.ts";
 import { keyWriter } from "./group-labels.ts";
+import { aggregateClock, levelClock } from "./named-aggregates.ts";
 import {
   aggregateAs,
   aggregateKind,
@@ -43,12 +44,15 @@ export function totalsOf(
   fields: WindowRows | null | undefined,
   schema: GridSchema,
   settings: FormatSettings,
-): Pick<TotalsSource, "writer" | "read"> {
+): Pick<TotalsSource, "writer" | "read" | "clock"> {
+  const aggregateOf = ({ content }: PlacedColumn) =>
+    totals.find((one) => aggregateAs(one) === content.aggregate);
   return {
     writer: (column) => {
-      const aggregate = totals.find((one) => aggregateAs(one) === column.content.aggregate);
+      const aggregate = aggregateOf(column);
       return aggregate ? remoteResultWriter(column, aggregate, schema, settings) : null;
     },
+    clock: (column) => aggregateClock(aggregateOf(column), schema),
     read: ({ content }) => {
       const name = content.aggregate!;
       const several = !!fields!.states?.[name]?.[0];
@@ -206,6 +210,23 @@ export function leafText(
   return cellDigits(column.content, settings)(
     digits,
     (data.columns[column.field!] as Float64Array)[row]!,
+  );
+}
+
+/** The clock of what `groupCell` reads in `column` of a group's row at `depth` of `query`. */
+export function groupClock(
+  column: PlacedColumn,
+  depth: number,
+  query: GridRecordQuery,
+  schema: GridSchema,
+  label: boolean,
+): string | undefined {
+  const levels = groupLevels(query.group!.by, query);
+  const level = label ? levels[depth] : levels.find(({ field }) => field === column.field);
+  if (level && levels.indexOf(level) <= depth) return levelClock(level, schema);
+  return aggregateClock(
+    query.group!.aggregate.find((one) => aggregateAs(one) === column.content.aggregate),
+    schema,
   );
 }
 

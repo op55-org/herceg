@@ -1299,7 +1299,7 @@ const _Y_AXIS_OPTIONS: Keys = /* @__PURE__ */ keys(
   _FORMAT,
 );
 const _CHART_KEYS_Y_AXES: Keys = /* @__PURE__ */ keys(
-  "domain:ln format*:of grid*:bo name:s nice:b padding*:sno place*:o repeat:s room*:no scope*:so show:b style*:o ticks*:nof title*:slso tooltipFormat*:of type:s zero:b",
+  "domain:lsn format*:of grid*:bo name:s nice:b padding*:sno place*:o repeat:s room*:no scope*:so show:b style*:o ticks*:nof title*:slso tooltipFormat*:of type:s zero:b",
   _FORMAT,
   _GRID_LINES_SPEC,
   _BAR_WIDTH,

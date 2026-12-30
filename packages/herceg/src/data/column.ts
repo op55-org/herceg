@@ -2,6 +2,7 @@
 // decides which slice of the buffer is live (see table.ts).
 
 import type { GeometryInput, GeometrySet } from "./geometry.ts";
+import { hasOffset, isoTime } from "./iso-time.ts";
 
 export type NumericArray =
   | Float64Array
@@ -24,8 +25,19 @@ export type NumericArray =
  */
 export type FieldKind = "number" | "time" | "category" | "geometry";
 
+/**
+ * Whose clock a time column's values are read on:
+ * - `"UTC"`: times without a zone (dates, text without an offset), kept as
+ *   written: their parts in UTC.
+ * - `"local"`: instants, shown on the reader's clock.
+ * - an IANA zone: instants that start calendar buckets of that zone.
+ */
+export type Clock = string;
+
 export interface NumberColumn {
   readonly kind: "number" | "time";
+  /** A time column's clock, set by its first value or tag: undefined for numbers, and until then. */
+  clock?: Clock | undefined;
   buffer: NumericArray;
   /** False while the buffer is a caller's typed array; it is copied before any write. */
   owned: boolean;
@@ -78,15 +90,39 @@ export type TimeValue = Date | number | string;
 export interface TimeInput {
   readonly kind: "time";
   readonly values: ArrayLike<number> | readonly (TimeValue | null | undefined)[];
+  /** What the values are read on, where they do not say (see `Table.clock`): "UTC" for `naive` times. */
+  readonly clock?: Clock | undefined;
 }
 
 /**
- * A time column: epoch milliseconds, Dates, or ISO 8601 strings, read as
- * `Date.parse` reads them (a date alone is UTC midnight; a date and time
- * without an offset is local time, so give `Z` or an offset).
+ * A time column: epoch milliseconds, Dates, or ISO 8601 strings. Text
+ * without an offset ("2026-01-31", "2026-01-31T09:30") is a time without a
+ * zone, shown as written wherever it is read; text with one, numbers, and
+ * Dates are instants, shown on the reader's clock. A column holds one of
+ * the two. With `naive`, numbers and Dates are times without a zone too,
+ * their parts read in UTC.
  */
-export function time(values: TimeInput["values"]): TimeInput {
-  return { kind: "time", values };
+export function time(
+  values: TimeInput["values"],
+  options: { readonly naive?: boolean } = {},
+): TimeInput {
+  return options.naive ? { kind: "time", values, clock: "UTC" } : { kind: "time", values };
+}
+
+/** A time column of `values` on `clock`, as another table's column has it. */
+export const timeOn = (clock: Clock | undefined, values: TimeInput["values"]): TimeInput => ({
+  kind: "time",
+  values,
+  clock,
+});
+
+/** `values` and the clock they are tagged with, of a batch's values for a time field. */
+export function untagged(
+  input: ArrayLike<unknown> | TimeInput,
+): [values: ArrayLike<unknown>, clock?: Clock | undefined] {
+  return (input as TimeInput).kind === "time"
+    ? [(input as TimeInput).values, (input as TimeInput).clock]
+    : [input as ArrayLike<unknown>];
 }
 
 /** A category as tables take it: its label, or a number (a year, a code, an id) read as one. */
@@ -158,7 +194,7 @@ export function toNumber(value: unknown, row?: number, time?: boolean): number {
   if (typeof value === "number") return value;
   // Read as Date's own method does, so that what was checked is what is written.
   if (value instanceof Date) return getTime.call(value);
-  const parsed = time && typeof value === "string" ? Date.parse(value) : Number.NaN;
+  const parsed = time && typeof value === "string" ? isoTime(value) : Number.NaN;
   if (!Number.isNaN(parsed)) return parsed;
   throw new TypeError(
     `${row === undefined ? "" : `row ${row}: `}expected ${time ? "an ISO 8601 time, a Date, or epoch milliseconds" : "a number"}; received ${JSON.stringify(value)}`,
@@ -168,6 +204,52 @@ export function toNumber(value: unknown, row?: number, time?: boolean): number {
 /** Epoch milliseconds of a time, as `toNumber` reads values of time fields. */
 export const toMilliseconds = (value: TimeValue | null | undefined, row?: number): number =>
   toNumber(value, row, true);
+
+/**
+ * Reads the values of one time column in turn, holding them to one clock:
+ * the column's (`clock`), else the first value's. Numbers and Dates are
+ * instants, unless `tag` says otherwise. Throws for a value of the other
+ * kind, naming its row.
+ */
+export class TimeReader {
+  clock: Clock | undefined;
+  readonly #tag: Clock;
+
+  constructor(clock?: Clock, tag: Clock = "local") {
+    this.clock = clock;
+    this.#tag = tag;
+  }
+
+  read(value: unknown, row?: number): number {
+    // Most values: numbers and Dates of a column already on their clock.
+    if (this.clock === this.#tag) {
+      if (typeof value === "number") return value;
+      if (value instanceof Date) return getTime.call(value);
+    }
+    const time = toNumber(value, row, true);
+    if (Number.isNaN(time)) return time;
+    const clock = typeof value !== "string" ? this.#tag : hasOffset(value) ? "local" : "UTC";
+    this.clock ??= clock;
+    if ((clock === "UTC") !== (this.clock === "UTC"))
+      throw new TypeError(
+        `${row === undefined ? "" : `row ${row}: `}${
+          clock === "UTC"
+            ? `the column holds instants, and ${JSON.stringify(value)} has no zone; write its offset ("2026-01-31T09:30Z")`
+            : `the column holds times without a zone, and ${JSON.stringify(value)} is an instant; write it without an offset, or give the column naive: true`
+        }`,
+      );
+    return time;
+  }
+
+  /** `values`, a typed array, as they are from place `i` on: the first number there stands for all. */
+  take(values: NumericArray, i = 0): void {
+    for (; i < values.length; i++)
+      if (!Number.isNaN(values[i]!)) {
+        this.read(values[i], i);
+        return;
+      }
+  }
+}
 
 /**
  * An array as a column stores it: each value as `read` gives it. A loop, as
@@ -263,18 +345,21 @@ export function createColumn(input: ColumnInput): Column {
         ? createEncodedCategory(tagged.codes, tagged.dictionary)
         : createCategory(tagged.values);
     }
-    const { values } = tagged;
-    if (isNumericArray(values)) return { kind: "time", buffer: values, owned: false };
+    const { values, clock } = tagged;
+    const reader = new TimeReader(clock, clock);
+    if (isNumericArray(values)) {
+      if (clock === undefined) reader.take(values);
+      return { kind: "time", buffer: values, owned: false, clock: reader.clock };
+    }
     const buffer = Array.isArray(values)
-      ? stored(values as readonly TimeValue[], toMilliseconds)
-      : Float64Array.from(values as ArrayLike<TimeValue>, toMilliseconds);
-    return { kind: "time", buffer, owned: true };
+      ? stored(values as readonly TimeValue[], (value, row) => reader.read(value, row))
+      : Float64Array.from(values as ArrayLike<TimeValue>, (value, row) => reader.read(value, row));
+    return { kind: "time", buffer, owned: true, clock: reader.clock };
   }
   const sample = firstPresent(input);
   if (typeof sample === "string") return createCategory(input as readonly (string | null)[]);
   if (sample instanceof Date) {
-    const buffer = stored(input as readonly (Date | null)[], toMilliseconds);
-    return { kind: "time", buffer, owned: true };
+    return createColumn({ kind: "time", values: input as TimeInput["values"] });
   }
   if (sample === undefined || typeof sample === "number") {
     const buffer = stored(input as readonly (number | null)[], (v) => v ?? Number.NaN);

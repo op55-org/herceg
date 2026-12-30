@@ -13,6 +13,7 @@ again from them, and the new chart's tables replace the old ones
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -33,9 +34,8 @@ from ._chart import (
 )
 from ._data import UNTYPED, Column, Table
 from ._derive import OrderedTable, _fields_of
-from ._encoding import TREE_MARKS
+from ._encoding import TREE_MARKS, constant, is_constant
 from ._errors import ChartError, UnknownOption, key_path, located, native, shown
-from ._events import _milliseconds
 from ._guides import guides_spec
 from ._interaction import check_where, clickable_reads
 from ._marks.networks import remaining_moves
@@ -88,7 +88,10 @@ class LiveChart:
         self._layouts = chart._layouts()
         self._subplots = len(chart._panels)
         # Current columns by table name: only those marks and links read, as in the spec.
-        self._tables = chart._used_columns(settings)
+        self._tables = {
+            name: {field: _decided(column) for field, column in columns.items()}
+            for name, columns in chart._used_columns(settings).items()
+        }
         # The columns each table sends under other field displays, as the
         # chart says: what `update(fields=...)` checks against what was sent.
         self._sent_fields = chart._sent_fields
@@ -491,7 +494,7 @@ class LiveChart:
         on; the message carries the mark's index and its new place."""
         name = "widget.update_rule"
         places = {
-            axis: _milliseconds(value, f"{name} {axis}")
+            axis: constant(value, f"{name} {axis}")
             for axis, value in (("x", x), ("y", y))
             if value is not None
         }
@@ -574,6 +577,12 @@ class LiveChart:
             # The browser resets the table: rows are numbered from its first again.
             self.dropped[name] = 0
             self.generation[name] += 1
+        # A time column of missing values alone stays of the kind it was, as the browser's does.
+        for name in tables:
+            for field, column in other._tables[name].items():
+                held = self._tables[name].get(field)
+                if column.kind == "time" and column.naive is None and held is not None:
+                    other._tables[name][field] = replace(column, naive=held.naive)
         self._tables = {**self._tables, **{name: other._tables[name] for name in tables}}
         self._settings, self._options = other._settings, other._options
         self._sources, self._default = other._sources, other._default
@@ -649,7 +658,7 @@ class LiveChart:
 def _movable(mark: Mapping[str, Any], axis: str) -> bool:
     """Whether the rule spec `mark` stands at a number (or a time) on
     `axis`: one ``update_rule`` moves."""
-    return "data" not in mark and isinstance(mark.get(axis), (int, float))
+    return "data" not in mark and is_constant(mark.get(axis))
 
 
 class ExpressData:
@@ -692,13 +701,14 @@ class ExpressData:
 
 
 def _copied(column: Column) -> Column:
-    return Column(column.kind, column.values.copy(), column.dictionary, column.shapes)
+    return _decided(column.holding(column.values.copy()))
 
 
 def _same_columns(a: Mapping[str, Column], b: Mapping[str, Column]) -> bool:
     """Whether two tables hold the same values."""
     return all(
         a[name].kind == b[name].kind
+        and a[name].naive == b[name].naive
         and a[name].dictionary == b[name].dictionary
         and a[name].values.dtype == b[name].values.dtype
         and np.array_equal(a[name].values, b[name].values, equal_nan=a[name].kind != "category")
@@ -814,7 +824,7 @@ def _as_kind(column: Column, current: Column, field: str, method: str) -> Column
             if current.kind == "geometry":
                 codes, shapes = _geo.pack([None] * len(column))
                 return Column("geometry", codes, shapes=shapes)
-            return Column(current.kind, column.values.astype("<f8"))
+            return current.holding(column.values.astype("<f8"))
         raise ChartError(
             f"{method} rows: column {field!r} holds {column.kind} values; "
             f"expected {current.kind} values, as the chart's column holds"
@@ -823,12 +833,35 @@ def _as_kind(column: Column, current: Column, field: str, method: str) -> Column
         )
     if column.kind in ("category", "geometry"):
         return column
-    return Column(column.kind, column.values.astype(current.values.dtype, copy=False))
+    column = column.holding(column.values.astype(current.values.dtype, copy=False))
+    if column.kind != "time":
+        return column
+    # Missing times fit either kind; a column that has held none yet takes either.
+    column = _decided(column)
+    if column.naive is None or np.isnan(column.values).all():
+        return replace(column, naive=current.naive)
+    if current.naive is not None and column.naive != current.naive:
+        given, held = ("without", "with") if column.naive else ("with", "without")
+        raise ChartError(
+            f"{method} rows: column {field!r} holds times {given} a time zone; "
+            f"expected times {held} one, as the chart's column holds",
+            path=key_path("rows", field),
+        )
+    return column
+
+
+def _decided(column: Column) -> Column:
+    """A time column as the browser's table holds it: of times with a zone
+    once it has one, or of none yet (``naive`` None)."""
+    if column.kind == "time" and column.naive is False and np.isnan(column.values).all():
+        return replace(column, naive=None)
+    return column
 
 
 def _concatenate(current: Column, new: Column) -> Column:
     if current.kind != "category":
-        return Column(current.kind, np.concatenate([current.values, new.values]))
+        values = np.concatenate([current.values, new.values])
+        return replace(current, values=values, naive=new.naive)
     # New labels join the dictionary in the order rows first use them, as the
     # browser's table adds them, so a browser that loads this state later
     # orders categories (and so bands and colors) the same way. Labels no
@@ -879,9 +912,9 @@ def _last(column: Column, count: int | None) -> Column:
     """`column`'s last `count` rows; every row for None."""
     if count is None or len(column) <= count:
         return column
-    return Column(column.kind, column.values[-count:], column.dictionary)
+    return column.holding(column.values[-count:])
 
 
 def _taken(column: Column, order: np.ndarray | slice) -> Column:
     """`column`'s rows at `order`, in turn (a slice takes a view of them)."""
-    return Column(column.kind, column.values[order], column.dictionary, column.shapes)
+    return column.holding(column.values[order])

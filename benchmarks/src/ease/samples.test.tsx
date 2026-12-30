@@ -819,7 +819,7 @@ describe("mistakes", () => {
   test("04: dates as strings", async () => {
     const { region } = await herceg;
     expect(() => region({ x1: "2026-01-21", x2: "2026-01-25" } as never)).toThrow(
-      'region x1: "2026-01-21" names a field, and fields need a table; pass the table first, or give a number or Date',
+      'region x1: "2026-01-21" names a field, and fields need a table; pass the table first, or give { data: "2026-01-21" }',
     );
     const { defineChart, mountChart, rect } = await tanstack;
     const { scaleUtc } = await import("d3-scale");

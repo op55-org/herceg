@@ -57,12 +57,14 @@ export interface Rule {
 
 /**
  * A field a surface writes: its name, its kind, and the tables its values
- * come from unchanged (`lineOf`), or only a table's name.
+ * come from unchanged (`lineOf`), with a time field's clock there
+ * (`Table.clock`), or only a table's name.
  */
 export interface FieldOf {
   readonly name: string;
   readonly kind: DisplayedKind;
   readonly tables?: readonly Table[] | undefined;
+  readonly clock?: string | undefined;
   readonly table?: string | undefined;
 }
 

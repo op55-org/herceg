@@ -12,7 +12,7 @@
 // values first, then several, missing, and absent. The model takes this
 // through `GridPivot`, so grids that show no pivot load none of it.
 
-import { type ColumnInput, category, time } from "../data/column.ts";
+import { type ColumnInput, category, timeOn } from "../data/column.ts";
 import type { Fields } from "../data/expression.ts";
 import type { GroupSchema, NamedAggregate } from "../data/groups.ts";
 import { keyComparator, rowComparator, type SortKey } from "../data/order.ts";
@@ -57,12 +57,14 @@ import {
 import {
   type CellValue,
   type ColumnContent,
+  clocked,
   describeColumn,
   type FormatOf,
   type FormatSettings,
   type GridColumn,
   givesValue,
   keyFormatter,
+  type PlacedColumn,
   type ResultWriter,
   resultCell,
   resultText,
@@ -182,7 +184,7 @@ export interface PivotGridModelOptions<
   rowHeight?: number;
   /** BCP 47 locale for numbers and times; the runtime's by default. */
   locale?: string;
-  /** Zone times are shown in: "UTC", an IANA zone, or "local" (the default). */
+  /** Zone times are shown in, as `createGridModel` takes it. */
   timeZone?: TimeZone;
   /** The words the grid writes itself, each in English unless given (see `GridMessages`). */
   messages?: GridMessages | undefined;
@@ -478,20 +480,21 @@ class PivotLayout implements GridPivot {
           const totals: unknown[] = indices.map((index) => crosstab.columnTotal(index, name));
           if (kind === "category") return [name, category(totals as (string | null)[])];
           const values = Float64Array.from(totals as number[]);
-          return [name, kind === "time" ? time(values) : values];
+          return [name, kind === "time" ? timeOn(source.clock(name), values) : values];
         }),
       );
     const made = [columns(crosstab.values.map((_, index) => index)), columns([-1])];
     // Each value's row has the value too, as its cells' combinations do.
     const field = pivot.pivot;
-    const kind = (pivot.view.source as unknown as Table).kind(field);
+    const records = pivot.view.source as unknown as Table;
+    const kind = records.kind(field);
     const keys = crosstab.values;
     const numbers = () => Float64Array.from(keys, (key) => (key as number | null) ?? Number.NaN);
     made[0]![field] =
       kind === "category"
         ? category(keys as (string | null)[])
         : kind === "time"
-          ? time(numbers())
+          ? timeOn(records.clock(field), numbers())
           : numbers();
     if (seen) for (const [k, one] of seen.tables.entries()) one.reset(made[k]!);
     const tables = seen?.tables ?? made.map((one) => table(one) as unknown as Table);
@@ -506,6 +509,14 @@ class PivotLayout implements GridPivot {
     if (column) return this.#counted(column, row);
     const kind = this.rows.kind(pivot.rows) as "number" | "time" | "category";
     return resultCell({ state: "one", value: crosstab.rowKey(row)! }, kind);
+  }
+
+  clock({ content }: PlacedColumn): string | undefined {
+    const { groups } = this;
+    const { pivot } = content;
+    return pivot?.part === "down"
+      ? this.rows.clock(pivot.field)
+      : (groups.table as unknown as Table).clock(pivot!.aggregate);
   }
 
   /**
@@ -656,10 +667,11 @@ class PivotLayout implements GridPivot {
   #aggregate(
     { name, op, field }: NamedAggregate,
     options: PivotColumnOptions,
-    settings: FormatSettings,
+    given: FormatSettings,
   ): AggregateColumn {
     const pivot = this.#pivot;
     const table = pivot.table as unknown as Table;
+    const settings = clocked(given, table, name);
     const kind = table.kind(name) as CellFieldKind;
     const { format, width, hidden } = options;
     const title = options.title ?? name;

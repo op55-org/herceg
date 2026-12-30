@@ -8,18 +8,34 @@ import { FULL_TIME } from "../format/format.ts";
 import type { FormatSpec } from "../spec/guides.ts";
 import {
   aggregateWriter,
+  clocked,
   type FormatSettings,
   type PlacedColumn,
   type ResultWriter,
   valueFormatter,
 } from "./columns.ts";
+import type { GroupLevel } from "./group-keys.ts";
 import {
   aggregateAs,
   aggregateKind,
   type GridAggregate,
   type GridNamedAggregate,
   type GridSchema,
+  schemaFields,
 } from "./query.ts";
+
+/** The clock of `aggregate`'s results, where they are times of a field (see `GridSchema.naive`). */
+export function aggregateClock(
+  aggregate: GridAggregate | undefined,
+  schema: GridSchema,
+): string | undefined {
+  return aggregate?.field && schemaFields(schema).clock(aggregate.field);
+}
+
+/** The clock of `level`'s keys, where they are times: their buckets' zone, or their field's. */
+export function levelClock(level: GroupLevel, schema: GridSchema): string | undefined {
+  return level.kind === "bucket" ? level.timeZone : schemaFields(schema).clock(level.field);
+}
 
 /** The source's declaration of named aggregate `name`. */
 export function declaredAggregate(schema: GridSchema, name: string): GridNamedAggregate {
@@ -88,6 +104,7 @@ export function remoteAggregateWriter(
   plain?: ResultWriter,
 ): ResultWriter {
   const kind = aggregateKind(aggregate, schema);
+  if (aggregate.op !== undefined) settings = clocked(settings, undefined, aggregate.field ?? "");
   if (aggregate.op !== undefined)
     return column
       ? aggregateWriter(column, aggregate.op, aggregate.field, kind, settings)

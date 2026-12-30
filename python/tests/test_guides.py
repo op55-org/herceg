@@ -132,7 +132,7 @@ def test_ticks_and_formats_write_the_specs_canonical_forms():
     assert hg.Ticks(count=4)._spec() == 4
     assert hg.Ticks(every="day")._spec() == {"every": {"unit": "day"}}
     assert hg.Ticks(every=dt.timedelta(hours=6))._spec() == {"every": {"milliseconds": 21_600_000}}
-    assert hg.Ticks(values=[dt.datetime(1970, 1, 2)])._spec() == {"values": [86_400_000]}
+    assert hg.Ticks(values=[dt.datetime(1970, 1, 2)])._spec() == {"values": ["1970-01-02"]}
 
 
 def test_an_axis_format_writes_ticks_and_values_take_tooltip_format_or_the_columns():

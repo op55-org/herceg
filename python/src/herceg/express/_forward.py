@@ -237,7 +237,7 @@ class Outputs:
         """The carried columns (`only` those, when given) at the data's
         `rows`, for a recipe drawing rows."""
         return {
-            name: Column(column.kind, column.values[rows], column.dictionary)
+            name: column.holding(column.values[rows])
             for name, column in self.columns.items()
             if only is None or name in only
         }
@@ -282,7 +282,7 @@ class Outputs:
             missing = np.nan if column.values.dtype.kind == "f" else -1
             picked = np.full(len(at), missing, dtype=column.values.dtype)
             picked[found] = each[at[found]]
-            out[name] = Column(column.kind, picked, column.dictionary)
+            out[name] = column.holding(picked)
         return out
 
 

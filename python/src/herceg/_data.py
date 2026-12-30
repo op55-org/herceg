@@ -4,7 +4,8 @@ Every column becomes one of four kinds, matching the chart spec:
 
 - ``number``: float64 (float32 stays float32), NaN for missing values;
 - ``time``: epoch milliseconds as float64 (fractions keep sub-millisecond
-  precision), NaN for missing values;
+  precision), NaN for missing values; dates and naive datetimes keep their
+  parts, in UTC, and the column says so (``naive``);
 - ``category``: int32 dictionary codes (-1 for missing) plus the dictionary;
 - ``geometry``: int32 codes (-1 for missing) into packed polygons, from
   GeoJSON geometries or objects with ``__geo_interface__`` (see ``_geo``).
@@ -16,8 +17,8 @@ mark first uses them, so unused columns cost nothing and may hold any type.
 
 Conversions that would change data are refused with an error naming the
 column: integers beyond 2**53 (float64 cannot hold them exactly), columns
-mixing strings, numbers, and times, and category labels or column names that
-collide once converted to text.
+mixing strings, numbers, and times, or naive and aware times, and category
+labels or column names that collide once converted to text.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ import datetime as _dt
 import math
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -80,6 +81,13 @@ class Column:
     values: np.ndarray  # <f8/<f4 numbers or times; <i4 codes for categories and geometries
     dictionary: tuple[str, ...] = ()
     shapes: _geo.Shapes | None = None
+    #: Times without a zone (dates, naive datetimes), which charts show as
+    #: written; None in a live table's column that has held no time yet.
+    naive: bool | None = False
+
+    def holding(self, values: np.ndarray) -> Column:
+        """This column with other values: rows of it, or values like its own."""
+        return replace(self, values=values)
 
     def __len__(self) -> int:
         return len(self.values)
@@ -337,7 +345,7 @@ def _from_numpy(array: np.ndarray) -> Column:
     if kind == "b":
         return Column("number", array.astype("<f8"))
     if kind == "M":
-        return Column("time", _datetime64_ms(array))
+        return Column("time", _datetime64_ms(array), naive=True)
     if kind == "m":
         raise TypeError("durations (timedelta) are not supported; convert them to numbers")
     if kind == "U":
@@ -432,17 +440,18 @@ def _from_sequence(given: list[Any]) -> Column:
         if float not in map(type, texts):
             return _categories(texts)
     if types == {_dt.date}:
-        return Column("time", _since_ms(values, _dt.date(1970, 1, 1)))
+        return Column("time", _since_ms(values, _dt.date(1970, 1, 1)), naive=True)
     if types == {_dt.datetime}:
         naive = {value.tzinfo is None for value in values if value is not None}
         if len(naive) == 1:
-            zone = None if naive.pop() else _dt.UTC
-            return Column("time", _since_ms(values, _dt.datetime(1970, 1, 1, tzinfo=zone)))
+            zone = _dt.UTC if False in naive else None
+            milliseconds = _since_ms(values, _dt.datetime(1970, 1, 1, tzinfo=zone))
+            return Column("time", milliseconds, naive=True in naive)
     pandas = sys.modules.get("pandas")
     if pandas is not None and types == {pandas.Timestamp}:
-        milliseconds = _timestamps_ms(values)
-        if milliseconds is not None:
-            return Column("time", milliseconds)
+        timestamps = _timestamps_ms(values)
+        if timestamps is not None:
+            return Column("time", timestamps, naive=_naive(values))
     present = [value for value in values if not _is_missing(value)]
     kinds = {_kind_of(value) for value in present}
     if len(kinds) > 1:
@@ -455,15 +464,30 @@ def _from_sequence(given: list[Any]) -> Column:
     if kind == "geometry":
         return _shapes(given)
     if kind == "time":
-        return Column(
-            "time", np.array([np.nan if _is_missing(v) else _time_ms(v) for v in values], "<f8")
-        )
+        times = np.array([np.nan if _is_missing(v) else _time_ms(v) for v in values], "<f8")
+        return Column("time", times, naive=_naive(present))
     integers = [v for v in present if isinstance(v, (int, np.integer)) and not isinstance(v, bool)]
     if integers and max(abs(int(v)) for v in integers) > _EXACT_INTEGERS:
         raise ValueError(_INEXACT)
     return Column(
         "number", np.array([np.nan if _is_missing(v) else float(v) for v in values], "<f8")
     )
+
+
+def _naive(values: Sequence[Any]) -> bool:
+    """Whether times have no zone (dates and NumPy's have none); None is
+    passed over. Refuses naive and aware ones together, which are read on
+    different clocks."""
+    first: dict[bool, Any] = {}
+    for value in values:
+        if value is not None:
+            first.setdefault(getattr(value, "tzinfo", None) is None, value)
+    if len(first) > 1:
+        raise TypeError(
+            f"the column mixes times without a time zone ({first[True]!s}) and with one "
+            f"({first[False]!s}); give all of them one, or none"
+        )
+    return True in first
 
 
 def _shapes(values: Sequence[Any]) -> Column:
@@ -548,6 +572,18 @@ def _time_ms(value: Any) -> float:
     raise TypeError(f"expected a datetime or date; received {shown(value)}")
 
 
+def is_naive(value: Any) -> bool:
+    """Whether a value is a time without a zone: a date, a naive datetime, a datetime64."""
+    return isinstance(value, (_dt.date, np.datetime64)) and getattr(value, "tzinfo", None) is None
+
+
+def time_text(ms: float) -> str:
+    """A naive time as the spec's constants write it, without an offset, which
+    the chart reads on its own clock: "2026-01-31", "2026-01-31T09:30:00"."""
+    text = str(np.datetime_as_string(np.datetime64(math.floor(ms), "ms")))
+    return text.removesuffix(".000").removesuffix("T00:00:00")
+
+
 def _dictionary(codes: np.ndarray, labels: Sequence[Any]) -> Column:
     """Codes into `labels`; missing labels become missing codes."""
     missing = {i for i, label in enumerate(labels) if _is_missing(label)}
@@ -578,7 +614,7 @@ def _from_pandas(series: Any) -> Column:
             "time", _datetime64_ms(series.dt.tz_convert("UTC").dt.tz_localize(None).to_numpy())
         )
     if pd.api.types.is_datetime64_dtype(dtype):
-        return Column("time", _datetime64_ms(series.to_numpy()))
+        return Column("time", _datetime64_ms(series.to_numpy()), naive=True)
     if pd.api.types.is_bool_dtype(dtype) and not isinstance(dtype, np.dtype):
         return Column("number", series.to_numpy(dtype="<f8", na_value=np.nan))
     if pd.api.types.is_float_dtype(dtype):
@@ -619,12 +655,14 @@ def _from_polars(series: Any) -> Column:
         present = values.drop_nulls().unique(maintain_order=True)
         return _from_polars(values.cast(pl.Enum(present)))
     if isinstance(dtype, pl.Datetime) or dtype == pl.Date:
-        # Physical values are UTC instants in the column's time unit, or days.
+        # Physical values are UTC instants in the column's time unit, or days,
+        # or without a zone, the parts as they would be in UTC.
         unit = "D" if dtype == pl.Date else dtype.time_unit
         integers = series.to_physical()
         missing = integers.is_null().to_numpy()
         values = integers.fill_null(0).to_numpy()
-        return Column("time", _scaled(values, _MS_PER_UNIT[unit], missing))
+        naive = dtype == pl.Date or dtype.time_zone is None
+        return Column("time", _scaled(values, _MS_PER_UNIT[unit], missing), naive=naive)
     if dtype.is_float():
         target = pl.Float32 if dtype == pl.Float32 else pl.Float64
         values = series.cast(target).fill_null(float("nan")).to_numpy()
@@ -660,12 +698,14 @@ def _from_arrow(array: Any) -> Column:
     if pa.types.is_string(kind) or pa.types.is_large_string(kind):
         return _from_arrow(pc.dictionary_encode(array))
     if pa.types.is_timestamp(kind) or pa.types.is_date(kind):
-        # The integers are UTC instants in the column's unit, or days.
+        # The integers are UTC instants in the column's unit, or days, or
+        # without a zone, the parts as they would be in UTC.
         unit = "D" if pa.types.is_date32(kind) else getattr(kind, "unit", "ms")
         integers = array.cast(pa.int32() if unit == "D" else pa.int64())
         missing = integers.is_null().to_numpy(zero_copy_only=False)
         values = pc.fill_null(integers, 0).to_numpy(zero_copy_only=False)
-        return Column("time", _scaled(values, _MS_PER_UNIT[unit], missing))
+        naive = getattr(kind, "tz", None) is None
+        return Column("time", _scaled(values, _MS_PER_UNIT[unit], missing), naive=naive)
     if pa.types.is_floating(kind):
         target = pa.float32() if kind.bit_width <= 32 else pa.float64()
         values = pc.fill_null(array.cast(target), float("nan")).to_numpy(zero_copy_only=False)

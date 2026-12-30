@@ -8,6 +8,7 @@ import pyarrow as pa
 import pytest
 
 import herceg as hg
+import herceg.express as hx
 from herceg._data import Table, convert
 
 JAN_1 = 1_767_225_600_000  # 2026-01-01T00:00:00Z in epoch milliseconds
@@ -45,6 +46,55 @@ def test_datetimes_become_epoch_milliseconds():
     aware = convert([dt.datetime(2026, 1, 1, 1, tzinfo=dt.timezone(dt.timedelta(hours=1)))])
     assert aware.values[0] == JAN_1
     assert convert(np.array(["2026-01-01", "NaT"], dtype="datetime64[ms]")).values[0] == JAN_1
+
+
+def test_times_without_a_zone_say_so_whatever_holds_them():
+    day, moment = dt.date(2026, 1, 1), dt.datetime(2026, 1, 1)
+    aware = moment.replace(tzinfo=dt.UTC)
+    stamps = pd.Series(pd.to_datetime(["2026-01-01", None]))
+    for values in (
+        [day, None],
+        [moment, None],
+        [moment, day],
+        [pd.Timestamp(moment), pd.NaT],
+        np.array(["2026-01-01"], dtype="datetime64[D]"),
+        stamps,
+        stamps.astype("datetime64[s]"),
+        stamps.astype(pd.ArrowDtype(pa.timestamp("us"))),
+        pl.Series([day]),
+        pl.Series([moment]),
+        pa.array([day]),
+        pa.array([moment]),
+    ):
+        column = convert(values)
+        assert (column.kind, column.naive, column.values[0]) == ("time", True, JAN_1), values
+    for values in (
+        [aware, None],
+        [pd.Timestamp(aware), pd.NaT],
+        stamps.dt.tz_localize("UTC"),
+        stamps.astype(pd.ArrowDtype(pa.timestamp("us", tz="UTC"))),
+        pl.Series([aware]),
+        pa.array([aware]),
+    ):
+        column = convert(values)
+        assert (column.kind, column.naive, column.values[0]) == ("time", False, JAN_1), values
+    for mixed in ([moment, aware], [day, None, aware], [pd.Timestamp(moment), pd.Timestamp(aware)]):
+        with pytest.raises(TypeError, match="mixes times without a time zone .* and with one"):
+            convert(mixed)
+
+
+def test_specs_mark_times_without_a_zone():
+    moments = [dt.datetime(2026, 1, 1, 9), dt.datetime(2026, 1, 2, 9)]
+    data = {"day": moments, "at": [m.replace(tzinfo=dt.UTC) for m in moments], "v": [1, 2]}
+    chart = hg.Chart(data).line(x="day", y="v").line(x="at", y="v")
+    (table,) = chart.to_spec()[0]["data"].values()
+    assert table["columns"]["day"]["naive"] is True
+    assert "naive" not in table["columns"]["at"]
+    # Express functions' own tables keep it, estimated or taken as they are.
+    for estimator in ("mean", None):
+        chart = hx.lineplot(data, x="day", y="v", estimator=estimator, errorbar=None)
+        (table, *_) = chart.to_spec()[0]["data"].values()
+        assert table["columns"]["day"]["naive"] is True
 
 
 def test_pandas_columns():
@@ -164,7 +214,6 @@ def test_columns_of_one_type_convert_exactly():
             [dt.datetime(2024, 1, 1, tzinfo=dt.UTC), None, dt.datetime(2024, 1, 1, tzinfo=paris)],
             [1704067200000, 1704063600000],
         ),
-        ([before, None, dt.datetime(2024, 1, 1, tzinfo=paris)], [-500, 1704063600000]),
         ([dt.date(1, 1, 1), None, dt.date(9999, 12, 31)], [-62135596800000, 253402214400000]),
         ([True, None, 2**53], [1, 2**53]),
     ):
@@ -199,10 +248,10 @@ def test_columns_of_awkward_values_convert_as_one_by_one():
         ([np.uint8(200), None, np.uint8(3)], [200, None, 3]),
         ([pd.NA, 1, np.float32(0.5), pd.NA], [None, 1, 0.5, None]),
         ([pd.NaT, 1.5], [None, 1.5]),
-        # Times: to the nanosecond before 1970, zones (none is UTC), units, and
+        # Times: to the nanosecond before 1970, zones, units, and
         # years a count of nanoseconds does not reach.
         ([before, None, pd.NaT], [-499.999999, None, None]),
-        ([utc, pd.Timestamp("2026-01-01")], [JAN_1, JAN_1]),
+        ([utc, None, utc.tz_convert(new_york)], [JAN_1, None, JAN_1]),
         ([utc, utc.tz_convert(new_york), pd.NA], [JAN_1, JAN_1, None]),
         ([pd.Timestamp("2026-01-01").tz_localize(new_york)], [JAN_1 + 5 * 3_600_000]),
         (

@@ -24,7 +24,7 @@ import {
   type GridSettings,
 } from "./base.ts";
 import { groupingId } from "./group-keys.ts";
-import type { GridQuery, GridSchema } from "./query.ts";
+import { type GridQuery, type GridSchema, schemaFields } from "./query.ts";
 import {
   abort,
   aheadOf,
@@ -133,7 +133,8 @@ export abstract class RemoteModel<
 
   constructor(options: RemoteOptions<S>, surface: string) {
     // Field displays' rules naming tables match a remote grid's source by its name.
-    super(options, surface, options.source.schema.source);
+    const { schema } = options.source;
+    super(options, surface, schema.source, schemaFields(schema).clock);
     const { source } = options;
     this.source = source;
     this.schema = source.schema;

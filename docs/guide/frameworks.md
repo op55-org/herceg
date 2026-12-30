@@ -254,6 +254,8 @@ after the chart's frame, so a `<Rule x={hovered}>` trails the pointer by a
 frame. To draw with the move, write a table the annotation reads, in the
 handler: the chart draws what a `hover` listener changes in the frame of
 the move ([When hover is reported](interaction.md#when-hover-is-reported)).
+Over [times without a zone](data.md#times-with-and-without-a-zone), write it
+as one: `cursor.replace(0, { time: time([at], { naive: true }) })`.
 
 ```tsx
 function Latency() {

@@ -25,7 +25,7 @@ export type DisplayKit = FormatKit & {
 export interface DisplaySettings {
   /** The locale, as a chart's: the runtime's by default. */
   locale?: string | undefined;
-  /** The time zone times are written in: "local" by default. */
+  /** The time zone times are written in: by default that of the field's table (`Table.clock`), else "local". */
   timeZone?: TimeZone | undefined;
   /**
    * A format of the surface's own (a grid column's, a KPI tile's), over the
@@ -162,7 +162,7 @@ export function displayed<K extends DisplayedKind>(
   kit: DisplayKit,
   {
     locale,
-    timeZone = "local",
+    timeZone = field.clock ?? "local",
     format: own,
     defaultFormat,
     missing: fallback = "–",
