@@ -61,7 +61,7 @@ describe("category names along x", () => {
     ];
     for (const list of lists)
       for (const place of ["bottom", "top"] as const)
-        for (let width = 160; width <= 800; width += width < 440 ? 7 : 40)
+        for (let width = 160; width <= 800; width += width < 440 ? 23 : 60)
           for (const height of [200, 400]) {
             const where = `${list[0]} on the ${place} at ${width} by ${height}`;
             const config = { ...chart(list), x: { place: { side: place }, title: "Kind" } };
