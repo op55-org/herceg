@@ -9,6 +9,10 @@ import { origins } from "../data/origin.ts";
 import { utcDate } from "../data/utc-date.ts";
 import { markupOf, n } from "../draw/markup.ts";
 import { textItemMarkup } from "../draw/text.ts";
+import { fieldAxes, fieldsIn, fills } from "../fields/axes.ts";
+import type { ChartFields } from "../fields/chart.ts";
+import { fieldWriters, formatKey, shownFields } from "../fields/plain.ts";
+import { missingValue } from "../fields/values.ts";
 import {
   type Formatter,
   formatNumber,
@@ -41,6 +45,7 @@ import { mapValue } from "../lod/m4.ts";
 import { isLayoutMark } from "../marks/layout-mark.ts";
 import { type BandList, type Mark, usesY } from "../marks/mark.ts";
 import type { Series } from "../marks/series.ts";
+import { seriesNames } from "../marks/series-names.ts";
 import type { TooltipWriters } from "../marks/tooltip-fields.ts";
 import { domainExtent, unionExtent } from "../marks/trace.ts";
 import { scaleOfAxis } from "../marks/value-axis.ts";
@@ -190,6 +195,14 @@ export const GUIDE_KIT = {
   tooltipFormatter,
   alignsTickLabels,
   scaleOfAxis,
+  fieldAxes,
+  fieldsIn,
+  fills,
+  fieldWriters,
+  shownFields,
+  formatKey,
+  missingValue,
+  seriesNames,
   usesY,
   isLayoutMark,
   EDGE,
@@ -631,13 +644,18 @@ function alignsTickLabels(config: ChartConfig): boolean {
  * durations, units with prefixes), `scales`, `guides`, axes' `place` and
  * `room`, and legend settings beyond its place and style.
  */
-export function needsGuides(config: ChartConfig): boolean {
+export function needsGuides(config: ChartConfig, plain?: ChartFields): boolean {
   const { x, y, yRight, legend, panels, scales } = config;
   return (
     // Field displays write axes' text; position scales, the short forms'
     // and the chart's own, are planned there; and the omission caption.
     // The value axes of `yAxes` are checked, placed, and drawn there.
-    !!(config.fields || config.guides || config.omissionCaption || config.yAxes?.length) ||
+    !!(
+      (config.fields && !plain) ||
+      config.guides?.length ||
+      config.omissionCaption ||
+      config.yAxes?.length
+    ) ||
     alignsTickLabels(config) ||
     // Marks painted out of their order, and on scales of the chart's own.
     (config.marks as readonly Mark[]).some(
@@ -664,10 +682,12 @@ export function needsGuides(config: ChartConfig): boolean {
         axis &&
         // Tick and grid settings, titles of parts (which name fields by
         // their labels), padding, the axis' side and room, and rows' order,
-        // which the guide compiler reads.
+        // which the guide compiler reads (`plainAxes` wrote those saying no more as plain ones).
         ([axis.ticks, axis.title, axis.grid].some((v) => typeof v === "object") ||
-          (axis.padding ?? axis.room ?? (axis as { place?: unknown }).place ?? axis.order) !==
-            undefined ||
+          ((axis.padding === "auto" ? undefined : axis.padding) ??
+            axis.room ??
+            (axis as { place?: unknown }).place ??
+            axis.order) !== undefined ||
           [axis.ticks, axis.format, axis.tooltipFormat].some(
             (setting) =>
               // Patterns, durations, units with prefixes, and Intl options with a fiscal year, which it refuses.
@@ -675,6 +695,49 @@ export function needsGuides(config: ChartConfig): boolean {
           )),
     ) ||
     (typeof legend === "object" &&
-      Object.keys(legend).some((key) => key !== "place" && key !== "style"))
+      Object.entries(legend).some(
+        ([key, value]) => value !== undefined && key !== "place" && key !== "style",
+      ))
   );
+}
+
+/** Whether `value` is an object giving `key` alone, of type `type`. */
+function only(value: unknown, key: string, type: string): boolean {
+  return (
+    typeof value === "object" &&
+    !!value &&
+    Object.keys(value).join() === key &&
+    typeof (value as Record<string, unknown>)[key] === type
+  );
+}
+
+/**
+ * `config` with what x, y, and yRight say written as the plainer setting
+ * saying the same, so that it needs no guide compiler: `ticks: { count }`
+ * as the count, and with `titles`, a title of text and `{ label }` parts as
+ * text, `label` naming their fields. Anything else stays as it is.
+ */
+export function plainAxes(
+  config: ChartConfig,
+  label: (field: string) => string,
+  titles: boolean,
+): ChartConfig {
+  const read = { ...config };
+  for (const name of ["x", "y", "yRight"] as const) {
+    const axis: { ticks?: unknown; title?: unknown } | undefined = config[name];
+    if (!axis) continue;
+    const { ticks, title } = axis;
+    const plain: typeof axis = {};
+    if (only(ticks, "count", "number")) plain.ticks = (ticks as { count: number }).count;
+    if (
+      titles &&
+      Array.isArray(title) &&
+      title.every((part) => typeof part === "string" || only(part, "label", "string"))
+    )
+      plain.title = title
+        .map((part) => (typeof part === "string" ? part : label(part.label)))
+        .join("");
+    if (Object.keys(plain).length) read[name] = { ...axis, ...plain } as never;
+  }
+  return read;
 }

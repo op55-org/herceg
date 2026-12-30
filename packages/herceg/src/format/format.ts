@@ -21,22 +21,60 @@ function cached<T>(cache: Map<string, T>, key: string, create: () => T): T {
   return value;
 }
 
-export function numberFormatter(options: NumberFormat, locale?: string): Formatter {
+function numberFormat(options: NumberFormat, locale?: string): Intl.NumberFormat {
   return cached(
     numberFormats,
     `${locale}|${JSON.stringify(options)}`,
     // Values that round to zero, and -0 itself, print without a minus sign.
     () => new Intl.NumberFormat(locale, { signDisplay: "negative", ...options }),
-  ).format;
+  );
 }
 
-export function timeFormatter(options: TimeFormat, zone: TimeZone, locale?: string): Formatter {
+function timeFormat(options: TimeFormat, zone: TimeZone, locale?: string): Intl.DateTimeFormat {
   const full = { timeZone: zone === "local" ? undefined : zone, ...options };
   return cached(
     timeFormats,
     `${locale}|${JSON.stringify(full)}`,
     () => new Intl.DateTimeFormat(locale, full),
-  ).format;
+  );
+}
+
+export function numberFormatter(options: NumberFormat, locale?: string): Formatter {
+  return numberFormat(options, locale).format;
+}
+
+export function timeFormatter(options: TimeFormat, zone: TimeZone, locale?: string): Formatter {
+  return timeFormat(options, zone, locale).format;
+}
+
+/** The formatter of Intl options `format` for values of a time or number field or axis. */
+export function intlFormatter(
+  format: object,
+  time: boolean,
+  zone: TimeZone,
+  locale?: string,
+): Formatter {
+  return time ? timeFormatter(format, zone, locale) : numberFormatter(format, locale);
+}
+
+/** What `intlReads` found of each format: charts ask again with every update. */
+const readings = new Map<string, boolean>();
+
+/**
+ * Whether Intl takes `format` for times or numbers and reads each of its
+ * options: it refuses some values and passes over keys it does not know,
+ * among them `locale`, which it says it resolved.
+ */
+export function intlReads(format: object, time: boolean, zone: TimeZone, locale?: string): boolean {
+  return cached(readings, `${time}|${zone}|${locale}|${JSON.stringify(format)}`, () => {
+    try {
+      const read = time ? timeFormat(format, zone, locale) : numberFormat(format, locale);
+      const options = read.resolvedOptions();
+      return Object.keys(format).every((option) => option !== "locale" && option in options);
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**
@@ -102,6 +140,11 @@ export function formatNumber(value: number, locale?: string): string {
       : { maximumSignificantDigits: 3 },
     locale,
   )(value);
+}
+
+/** Readable default for a single time without an axis to go by: its date with its time of day. */
+export function formatTime(value: number, zone: TimeZone, locale?: string): string {
+  return timeFormatter({ dateStyle: "medium", timeStyle: "short" }, zone, locale)(value);
 }
 
 /** Full timestamps, to the second, as grid cells and tooltips show them. */

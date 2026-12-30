@@ -7,7 +7,7 @@
 import type { FieldKind } from "../data/column.ts";
 import type { FieldLink } from "../spec/fields.ts";
 import { linkable } from "./check.ts";
-import { missingValue } from "./display.ts";
+import type { DisplayKit } from "./display.ts";
 
 /** Surrogate pairs, and surrogates alone, which `encodeURIComponent` refuses. */
 const LONE = /[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g;
@@ -52,6 +52,7 @@ export function linkFields(link: FieldLink, field: string): string[] {
  * field the table lacks is refused as a table is first read.
  */
 export function linker(
+  kit: Pick<DisplayKit, "missingValue">,
   link: FieldLink,
   field: string,
   at: string,
@@ -96,7 +97,7 @@ export function linker(
         const name = part.field ?? field;
         const value = table.value(name, row);
         // A URL without one of its values would be another address.
-        if (missingValue(table.kind(name) as "number", value)) return undefined;
+        if (kit.missingValue(table.kind(name) as "number", value)) return undefined;
         // Text with a lone surrogate, which no URL encodes, as browsers encode it: U+FFFD.
         url += encodeURIComponent(
           String(value).replace(LONE, (pair) => (pair.length > 1 ? pair : "\ufffd")),

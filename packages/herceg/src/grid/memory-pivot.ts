@@ -12,7 +12,7 @@ import { groupRows } from "../data/groups.ts";
 import { rowView } from "../data/row-view.ts";
 import type { Table } from "../data/table.ts";
 import { rowTotals } from "../data/totals.ts";
-import { missingValue } from "../fields/display.ts";
+import { missingValue } from "../fields/values.ts";
 import {
   decodeKey,
   encodeKey,

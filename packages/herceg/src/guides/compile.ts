@@ -259,7 +259,7 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
   const shown =
     config.fields &&
     displays?.chartFieldsOf(config.fields, kit, config.locale, config.timeZone ?? "local");
-  const fields = shown && displays!.guideFields(config, shown, kit.scaleOfAxis);
+  const fields = shown && displays!.guideFields(config, shown, kit);
   let read = titled(config, fields);
   // Listed axes: each scale's on its default side read as its short form.
   config.guides?.forEach((guide, i) => {

@@ -19,21 +19,21 @@ import type { LegendPart } from "../model/legend.ts";
 import type { colorChannels } from "../scale/color.ts";
 import type { DisplayedKind } from "../spec/fields.ts";
 import type { FormatSpec } from "../spec/guides.ts";
+import type { fills } from "./axes.ts";
 import { keyPath, type Setting } from "./check.ts";
 import { colorKey, type DisplayTones, displayTones } from "./colors.ts";
 import {
   colorer,
-  DATE_TIME,
   type DisplayKit,
   mapper,
   missingText,
-  missingValue,
   type ResolvedDisplay,
   type Steps,
   stepAt,
   stepsOf,
 } from "./display.ts";
-import { type LinkOf, type LinkWrite, linker } from "./links.ts";
+import { type LinkOf, linker } from "./links.ts";
+import type { fieldWriters, formatKey, shownFields } from "./plain.ts";
 import { type FieldDisplays, lineOf, resolve, rulesOf } from "./rules.ts";
 
 /** A field a chart shows, as its displays write it. */
@@ -152,6 +152,8 @@ export interface ItemText {
 
 /** A chart's field displays, resolved per field and table as asked. */
 export interface ChartFields {
+  /** The zone its times are written in: the chart's. */
+  readonly zone: TimeZone;
   /**
    * The display of field `name` of `table` (a row view's: its table's),
    * undefined where the table lacks it, it holds shapes, or no rule gives
@@ -245,7 +247,14 @@ export interface ChartFields {
  * match along.
  */
 export type ChartFieldKit = DisplayKit &
-  KeyKit & { origins: Origins; colorChannels: typeof colorChannels };
+  KeyKit & {
+    origins: Origins;
+    colorChannels: typeof colorChannels;
+    fieldWriters: typeof fieldWriters;
+    shownFields: typeof shownFields;
+    formatKey: typeof formatKey;
+    fills: typeof fills;
+  };
 
 /**
  * `fields` checked and compiled for a chart in `locale` and `zone`, whose
@@ -259,26 +268,9 @@ export function chartFields(
   zone: TimeZone,
 ): ChartFields {
   const rules = rulesOf(fields, "chart", kit);
-  // By table, weakly: displays outlive the tables charts drew with them.
-  const tables = new WeakMap<Table, Map<string, ShownField | undefined>>();
   const numbers: Formatter = (value) => kit.formatNumber(value, locale);
-  // Times as dates with times of day, as charts write them.
-  let times: Formatter | undefined;
-  const dates: Formatter = (value) => {
-    times ??= kit.timeFormatter(DATE_TIME, zone, locale);
-    return times(value);
-  };
   // Each field's resolved display, kept beside what it was resolved from for keys of its colors.
   const displays = new WeakMap<ShownField, ResolvedDisplay>();
-  // Fields links write without a display of their own: as charts write them.
-  const plain =
-    (kind: DisplayedKind): LinkWrite =>
-    (value) =>
-      missingValue(kind, value)
-        ? "–"
-        : typeof value === "string"
-          ? value
-          : (kind === "time" ? dates : numbers)(value!);
   const shown = (table: Table | undefined, name: string): ShownField | undefined => {
     if (table && !table.has(name)) return undefined;
     const kind = table ? table.kind(name) : "number";
@@ -303,20 +295,10 @@ export function chartFields(
         `chart ${resolved.from.format}.format`,
       );
     const mapped = mappings && mapper(mappings);
-    const color = colorer(kind, display, mapped);
+    const color = colorer(kit, kind, display, mapped);
     const steps = stepsOf(display);
-    const writer: ShownField["writer"] = (
-      ownFormat,
-      fallback = kind === "time" ? dates : numbers,
-      missing = "–",
-    ) => {
-      const writes = ownFormat ?? write ?? fallback;
-      return (value) =>
-        missingValue(kind, value)
-          ? (own ?? missing)
-          : (mapped?.(value!)?.text ?? (typeof value === "string" ? value : writes(value!)));
-    };
     const made: ShownField = {
+      ...kit.fieldWriters(kind, zone, locale, write, own, mapped),
       field: name,
       kind,
       label: label ?? name,
@@ -326,42 +308,30 @@ export function chartFields(
       format,
       zone,
       from: resolved.from,
-      formatKey: format ? normalized(format) : "",
+      formatKey: kit.formatKey(format && normalized(format)),
       textKey: textKey(mappings, own),
       includeMissingCategory: display.includeMissingCategory === true,
       expectMissing: display.expectMissing === true,
-      writer,
-      text: writer(),
       color,
       steps,
       values: color && kind === "number" ? valueColors(display, steps, color) : undefined,
-      amount: (fallback) => (value) =>
-        missingValue(kind, value) ? (own ?? "–") : (write ?? fallback)(value),
-      over: (axis, numbers) => writer(axis?.own ? axis : undefined, numbers ? undefined : axis),
       link:
         display.link &&
         linker(
+          kit,
           display.link,
           name,
           `chart ${resolved.from.link}.link`,
           (rows, other) =>
-            of(rows as Table, other)?.text ?? plain(rows.kind(other) as DisplayedKind),
+            of(rows as Table, other)?.text ??
+            // Without a display of its own, as charts write it.
+            kit.fieldWriters(rows.kind(other) as DisplayedKind, zone, locale).text,
         ),
     };
     displays.set(made, display);
     return made;
   };
-  const of: ChartFields["of"] = (ref, name) => {
-    if (!ref) return undefined;
-    const table = "source" in ref ? ref.source : ref;
-    let byName = tables.get(table);
-    if (!byName) {
-      byName = new Map();
-      tables.set(table, byName);
-    }
-    if (!byName.has(name)) byName.set(name, shown(table, name));
-    return byName.get(name);
-  };
+  const { of, labeled } = kit.shownFields(shown);
   // Trees written (`ItemText.tree`), by the view each writes: views are kept
   // while their data is, so a redraw writes no names again.
   const trees = new WeakMap<TreeView, TreeView>();
@@ -389,6 +359,7 @@ export function chartFields(
   const unbound = new Map<string, ShownField | undefined>();
   const tones = new WeakMap<ShownField, WeakMap<object, Map<string | undefined, DisplayTones>>>();
   return {
+    zone,
     of,
     named: (name) => {
       if (!unbound.has(name)) unbound.set(name, shown(undefined, name));
@@ -427,7 +398,7 @@ export function chartFields(
       return fresh;
     },
     valueDisplay: (mark, field) => {
-      if (fills(mark)) return undefined;
+      if (kit.fills(mark)) return undefined;
       const shown = (field === undefined ? (mark.identity?.values ?? []) : [field]).map((one) =>
         of(mark.table, one),
       );
@@ -444,12 +415,7 @@ export function chartFields(
         : undefined;
     },
     entry,
-    labeled: (table, name, row, fallback) => {
-      const shown = of(table, name);
-      // Times as dates, not by the surface's numbers.
-      const write = shown?.writer(undefined, shown.kind === "time" ? undefined : fallback);
-      return shown && `${shown.label} ${write!(table.value(name as never, row))}`;
-    },
+    labeled,
     names: (reads, values) => values.map((value) => entry(reads, value)),
     items: (table) => {
       const shown = (field: string | undefined) =>
@@ -513,12 +479,6 @@ export function chartFields(
       };
     },
   };
-}
-
-/** Whether `mark` stacks its values to their shares (`stack: "fill"`), which it places and writes. */
-export function fills(mark: Mark): boolean {
-  const { stack } = mark.spec as { stack?: unknown };
-  return stack === "fill" || (stack as { offset?: unknown } | undefined)?.offset === "fill";
 }
 
 /**
@@ -609,15 +569,14 @@ function textKey(mappings: ResolvedDisplay["mappings"], missing: string | undefi
 }
 
 /**
- * A format's settings in one order, without the defaults they document
- * (a duration's `maxUnits: 2` and `decimals: 0`), so that formats saying
- * the same agree.
+ * A format without the defaults its settings document (a duration's
+ * `maxUnits: 2` and `decimals: 0`), so that formats saying the same agree.
  */
-function normalized(format: FormatSpec): string {
+function normalized(format: FormatSpec): object {
   const settings = { ...format } as Record<string, unknown>;
   if (settings.duration !== undefined) {
     if (settings.maxUnits === 2) delete settings.maxUnits;
     if (settings.decimals === 0) delete settings.decimals;
   }
-  return JSON.stringify(Object.fromEntries(Object.entries(settings).sort()));
+  return settings;
 }

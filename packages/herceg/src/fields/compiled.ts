@@ -30,9 +30,10 @@ import {
   resolve,
   rulesOf,
 } from "./rules.ts";
+import { missingValue } from "./values.ts";
 
 /** The formatters and zone arithmetic displays write with, where there is no chart to hand them. */
-export const KIT = { numberFormatter, timeFormatter, toWall, formatNumber };
+export const KIT = { numberFormatter, timeFormatter, toWall, formatNumber, missingValue };
 
 /**
  * What a display is asked for: a table's field, or a field by name and

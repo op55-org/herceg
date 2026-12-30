@@ -15,7 +15,7 @@ import { keyComparator, positions, type SortKey } from "../data/order.ts";
 import { type RowView, rowView } from "../data/row-view.ts";
 import type { Schema, Table } from "../data/table.ts";
 import { rowTotals } from "../data/totals.ts";
-import { missingValue } from "../fields/display.ts";
+import { missingValue } from "../fields/values.ts";
 import { type GroupLevel, groupLevels, holdsKey } from "./group-keys.ts";
 import { compareKeys } from "./key-order.ts";
 import { keyedTable } from "./keyed-table.ts";

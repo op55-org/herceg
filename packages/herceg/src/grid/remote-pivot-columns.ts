@@ -9,8 +9,9 @@
 
 import type { GroupKey } from "../data/groups.ts";
 import { keyPath } from "../fields/check.ts";
-import { missingValue, SEVERAL } from "../fields/display.ts";
+import { SEVERAL } from "../fields/display.ts";
 import { columnDisplay } from "../fields/grid.ts";
+import { missingValue } from "../fields/values.ts";
 import type { FormatSpec } from "../spec/guides.ts";
 import { type TotalsSource, totalLabel } from "./base.ts";
 import {

@@ -74,11 +74,7 @@ export interface DisplayCode {
     locale: string | undefined,
     zone: TimeZone,
   ): ChartFields;
-  guideFields(
-    config: ChartConfig,
-    fields: ChartFields,
-    scaleOfAxis: (axis: string | undefined) => string,
-  ): GuideFields;
+  guideFields(config: ChartConfig, fields: ChartFields, kit: GuideKit): GuideFields;
   naming: typeof naming;
   displayedContent: typeof displayedContent;
   itemLegends: typeof itemLegends;
@@ -569,7 +565,7 @@ export interface RowPaint {
 
 /**
  * Whether a mark's spec sets any of `options`, which need the feature
- * compiler, or a `color` other than a color in CSS syntax that names no
+ * compiler, or a `color` other than a color that names no
  * field of `table` (which the mark draws itself) or the mark's `series`
  * field (whose series the chart colors by value) unless the browser reads
  * that name as a color too.
@@ -590,10 +586,15 @@ export function asksFeatures(
     ) ||
     (color !== undefined &&
       (color !== series
-        ? !!table?.has(color) || !/^(#|rgb|hsl|var\()/.test(color)
+        ? !!table?.has(color) || !(/^(#|rgb|hsl|var\()/.test(color) || cssColor(color))
         : // A series field named as a color is (the compiler refuses the name).
-          !!globalThis.CSS?.supports("color", color)))
+          cssColor(color)))
   );
+}
+
+/** Whether the page's browser reads `value` as a color ("tomato"); false in static output. */
+function cssColor(value: string): boolean {
+  return !!globalThis.CSS?.supports("color", value);
 }
 
 /**
@@ -604,13 +605,14 @@ export function asksFeatures(
  * (`Mark.bound`), or that read their dodged slots through it
  * (`Dodging.lazy`); neither (0). Without them, such a configuration draws
  * without its marks' features, so charts load them first and static
- * output brings them.
+ * output brings them. Displays the chart's own code reads (`plain`, see
+ * fields/plain.ts) need none.
  */
-export function needsFeatures(config: ChartConfig): 0 | 1 | 2 {
+export function needsFeatures(config: ChartConfig, plain?: ChartFields): 0 | 1 | 2 {
   // Field displays name series and write their values, and parts and
   // pairs' names of their own name series: with the display code.
   if (
-    config.fields ||
+    (config.fields && !plain) ||
     config.marks.some(
       (mark) =>
         Array.isArray((mark.spec as { label?: unknown }).label) ||

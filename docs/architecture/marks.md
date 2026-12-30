@@ -281,7 +281,8 @@ about 53 KB gzip.
 **The contract** (`model/features.ts`):
 
 - A mark asks for the compiler with `Mark.featured` (options only the
-  compiler draws, or a `color` naming a field). `needsFeatures(config)`
+  compiler draws, or a `color` naming a field; a color the browser reads,
+  `"tomato"` as `"#ff6347"`, the mark draws itself). `needsFeatures(config)`
   adds scales other than x, y, and yRight.
 - `model.lacks()` says which compilers a configuration needs;
   `model.use(guides, features, page)` hands them over. `dom/chart.ts`

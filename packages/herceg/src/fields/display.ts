@@ -16,7 +16,10 @@ import { type LinkRows, type LinkWrite, linker, linkFields, type RowLink } from 
 import type { FieldDisplays, FieldOf, Resolved } from "./rules.ts";
 
 /** The chart's code a display writes with (see `GuideKit`): its formatters and zone arithmetic. */
-export type DisplayKit = FormatKit & { formatNumber(value: number, locale?: string): string };
+export type DisplayKit = FormatKit & {
+  formatNumber(value: number, locale?: string): string;
+  missingValue(kind: DisplayedKind, value: number | string | null): boolean;
+};
 
 /** Where and how values are written. */
 export interface DisplaySettings {
@@ -140,7 +143,7 @@ export type ResolvedDisplay = {
 };
 
 /** How times are written without a format: dates with times of day. */
-export const DATE_TIME = { dateStyle: "medium", timeStyle: "short" } as const;
+const DATE_TIME = { dateStyle: "medium", timeStyle: "short" } as const;
 
 /** A writer and its first matching mapping, for surfaces with their own fallback text. */
 export interface FieldText<V> {
@@ -192,12 +195,13 @@ export function displayed<K extends DisplayedKind>(
   const missing = missingText(display.missing) ?? fallback;
   // A value not missing is a number or text.
   const format = (value: ReadValue<K>) =>
-    missingValue(kind, value) ? missing : typeof value === "string" ? value : write!(value!);
+    kit.missingValue(kind, value) ? missing : typeof value === "string" ? value : write!(value!);
   const text: FieldText<ReadValue<K>> = (value) =>
-    (missingValue(kind, value) ? undefined : mapped?.(value!)?.text) ?? format(value);
+    (kit.missingValue(kind, value) ? undefined : mapped?.(value!)?.text) ?? format(value);
   if (mapped) text.mapped = mapped;
-  const color = colorer(kind, display, mapped) ?? uncolored;
-  const linked = display.link && linker(display.link, name, `${surface} ${from.link}.link`, textOf);
+  const color = colorer(kit, kind, display, mapped) ?? uncolored;
+  const linked =
+    display.link && linker(kit, display.link, name, `${surface} ${from.link}.link`, textOf);
   return {
     field: name,
     kind,
@@ -304,6 +308,7 @@ export function stepAt(steps: Steps, value: number): number {
  * the value is in; undefined where the display gives no colors.
  */
 export function colorer(
+  kit: Pick<DisplayKit, "missingValue">,
   kind: DisplayedKind,
   display: ResolvedDisplay,
   mapped: ((value: number | string) => Shown | undefined) | undefined,
@@ -313,25 +318,13 @@ export function colorer(
   if (!steps && lost === undefined && !display.mappings?.some((one) => one.color !== undefined))
     return undefined;
   return (value) => {
-    if (missingValue(kind, value)) return lost;
+    if (kit.missingValue(kind, value)) return lost;
     const shown = mapped?.(value!);
     if (shown?.color !== undefined) return shown.color;
     if (!steps || typeof value !== "number") return undefined;
     const at = stepAt(steps, value);
     return at === 0 ? steps.base : steps.colors[at - 1];
   };
-}
-
-/**
- * Whether `value` of a field of `kind` is missing: null (a missing
- * category), NaN, or for times one beyond what dates hold (an infinity among them).
- */
-export function missingValue(kind: DisplayedKind, value: number | string | null): boolean {
-  return (
-    value === null ||
-    (typeof value === "number" &&
-      (kind === "time" ? !(Math.abs(value) <= 8.64e15) : Number.isNaN(value)))
-  );
 }
 
 /** What a mapping shows a value as: its text and color, either of which it may leave out. */

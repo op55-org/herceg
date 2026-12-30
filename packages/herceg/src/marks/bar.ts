@@ -4,7 +4,14 @@ import type { CategoryField, NumericField, PositionField, Schema, Table } from "
 import { labelHalo } from "../draw/label-halo.ts";
 import { labelsDrawing, textDrawing } from "../draw/labels.ts";
 import { ALL_SIDES, BOTTOM, LEFT, RIGHT, rectDrawing, sideMask, TOP } from "../draw/rect.ts";
-import { type Formatter, lazyFormat, numberFormatter } from "../format/format.ts";
+import type { ChartFields } from "../fields/chart.ts";
+import {
+  type Formatter,
+  formatTime,
+  intlFormatter,
+  lazyFormat,
+  numberFormatter,
+} from "../format/format.ts";
 import { shareFormatter } from "../format/share.ts";
 import { drawnLabels, turnOf } from "../layout/drawn-labels.ts";
 import {
@@ -965,6 +972,7 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
           this.#labelOptions,
           this.table,
           frame.features?.of(this),
+          frame.features?.fields,
           !!frame.placedGroups?.has(this.labelLayout!.group),
         )
       : undefined;
@@ -1948,6 +1956,7 @@ class ValueLabels {
     options: LabelOptions,
     table: Table,
     features: MarkFeatures | undefined,
+    fields: Pick<ChartFields, "of" | "zone"> | undefined,
     placed: boolean,
   ) {
     const { theme } = frame;
@@ -1983,6 +1992,9 @@ class ValueLabels {
     this.#backdrop = surface(theme);
     const field = options.field;
     if (field !== undefined) this.#field = (row) => fieldText(table, field, row, format);
+    // Through the display of the field they write, but for shares, which are in other units.
+    if (fields && (field !== undefined || !this.#shares))
+      this.#field = displayedText(fields, table, options, frame.locale, format);
     if (features?.content) this.#field = features.content;
     this.#placed = placed;
     if (placed)
@@ -2421,6 +2433,49 @@ class ValueLabels {
 function fieldText(table: Table, field: string, row: number, format: Formatter): string {
   const value = table.value(field as never, row);
   return value === null ? "" : typeof value === "number" ? format(value) : value;
+}
+
+/**
+ * Writes labels of values, or of a `field`, through the displays `fields`
+ * give the fields they are of, `options`' format over them (as `format`
+ * writes it, a pattern), and times without a display as dates; missing
+ * values are left blank.
+ */
+function displayedText(
+  fields: Pick<ChartFields, "of" | "zone">,
+  table: Table,
+  options: LabelOptions,
+  locale: string | undefined,
+  format: Formatter,
+): ContentWriter {
+  const { zone } = fields;
+  const writers = new Map<string | undefined, (value: number | string | null) => string>();
+  const write = (name: string | undefined, value: number | string | null) => {
+    let writer = writers.get(name);
+    if (!writer) {
+      const time = name !== undefined && table.kind(name as never) === "time";
+      const own =
+        options.format &&
+        (options.pattern ? format : intlFormatter(options.format, time, zone, locale));
+      const plain = own ?? (time ? (at: number) => formatTime(at, zone, locale) : format);
+      const shown = name === undefined ? undefined : fields.of(table, name);
+      writer =
+        shown?.writer(own, undefined, "") ??
+        ((value) => (value === null ? "" : typeof value === "number" ? plain(value) : value));
+      writers.set(name, writer);
+    }
+    return writer(value);
+  };
+  const { field } = options;
+  return Object.assign(
+    (row: number, _series: string, value: number, _time?: boolean, of?: string) =>
+      field !== undefined
+        ? write(field, table.value(field as never, row))
+        : Number.isFinite(value)
+          ? write(of, value)
+          : "",
+    { counts: field === undefined },
+  );
 }
 
 /**

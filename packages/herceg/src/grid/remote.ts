@@ -22,7 +22,7 @@ import type { Fields } from "../data/expression.ts";
 import { type GroupKey, groupId, type NamedAggregate } from "../data/groups.ts";
 import type { SortKey } from "../data/order.ts";
 import type { PositionField, Schema } from "../data/table.ts";
-import { missingValue } from "../fields/display.ts";
+import { missingValue } from "../fields/values.ts";
 import {
   type Column,
   type GridCellRead,

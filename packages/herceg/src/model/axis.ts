@@ -1,8 +1,7 @@
 import {
   type Formatter,
-  numberFormatter,
+  intlFormatter,
   numberTickLabels,
-  timeFormatter,
   timeTickLabels,
   timeValueFormatter,
   wholeFirst,
@@ -469,7 +468,7 @@ function ticksOf(context: AxisContext, ticker: PositionScale, count: number): Ti
   const format = context.spec?.format;
   const time = ticker.type === "time" ? (ticker as CalendarScale) : undefined;
   if (format) {
-    const write = intlFormatter(context, format);
+    const write = writerOf(context, format);
     return writtenTicks(ticker, count, (values) => values.map(write));
   }
   const auto = autoTicks(ticker, count);
@@ -565,14 +564,12 @@ export function shiftPlan(plan: AxisPlan, context: AxisContext, offset: number):
 export function valueFormatter(context: AxisContext, fallback: Formatter): Formatter {
   if (context.formatValue) return context.formatValue;
   const format = context.spec?.tooltipFormat;
-  return format ? intlFormatter(context, format) : fallback;
+  return format ? writerOf(context, format) : fallback;
 }
 
 /** Writes values of `context`'s axis by Intl options, the forms of `format` the guide compiler leaves. */
-function intlFormatter({ type, zone, locale }: AxisContext, format: object): Formatter {
-  return type === "time"
-    ? timeFormatter(format as Intl.DateTimeFormatOptions, zone, locale)
-    : numberFormatter(format as Intl.NumberFormatOptions, locale);
+function writerOf({ type, zone, locale }: AxisContext, format: object): Formatter {
+  return intlFormatter(format, type === "time", zone, locale);
 }
 
 /**

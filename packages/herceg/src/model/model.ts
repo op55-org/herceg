@@ -5,7 +5,10 @@
 
 import { rootOf } from "../data/origin.ts";
 import type { Table } from "../data/table.ts";
+import { fieldAxes } from "../fields/axes.ts";
+import type { ChartFields } from "../fields/chart.ts";
 import type { CompiledFields } from "../fields/display.ts";
+import { plainFeatures, plainFields } from "../fields/plain.ts";
 import type { FieldDisplays } from "../fields/rules.ts";
 import type { Fonts } from "../fonts/registry.ts";
 import { type Formatter, formatNumber } from "../format/format.ts";
@@ -129,6 +132,7 @@ import {
   tooltipFormatter,
   usableDomain,
   valueDomain,
+  valueFormatter,
 } from "./axis.ts";
 import { axisGuide, TICK } from "./axis-guide.ts";
 import type { Facet } from "./facet.ts";
@@ -145,6 +149,7 @@ import {
   type MovingAxes,
   needsGuides,
   type PlacedLegend,
+  plainAxes,
 } from "./guides.ts";
 import {
   identityOf,
@@ -719,6 +724,9 @@ export class ChartModel {
   /** What plans guides beyond the default, when the chart has it; and its plan of the configuration. */
   #guides: GuideCompiler | undefined;
   #compiled: CompiledGuides | undefined;
+  /** Its field displays, where the model reads them itself (fields/plain.ts), and what its axes take from them. */
+  #plain: ChartFields | undefined;
+  #axes: ReturnType<typeof fieldAxes> | undefined;
   /** What draws the marks' features (see model/features.ts), when the chart has it, and its compilation. */
   #features: FeatureCompiler | undefined;
   #featured: CompiledFeatures | undefined;
@@ -986,6 +994,15 @@ export class ChartModel {
    * it), and its theme and styles in `page`, once all of them are checked.
    */
   #configure(config: ChartConfig, page: ThemeEnvironment | undefined): void {
+    // Displays of no field are none.
+    if (config.fields && typeof config.fields === "object" && !Object.keys(config.fields).length)
+      config = { ...config, fields: undefined };
+    const plain = plainFields(config);
+    config = plainAxes(
+      config,
+      (field) => labelOf(field, tableOf(config, field), plain),
+      !config.fields || !!plain,
+    );
     const source = config;
     const { scales } = config;
     if (scales) {
@@ -997,7 +1014,9 @@ export class ChartModel {
             ...scales[name],
           };
     }
-    const compiled = this.#guides?.compile(config);
+    // Without the display code, the guide compiler would write no displays,
+    // which the model then does (a chart needing both waits, see `lacks`).
+    const compiled = plain && !LOADED[2] ? undefined : this.#guides?.compile(config);
     const read = compiled?.config ?? config;
     const [marks, layouts, positions] = validate(read);
     // What series stand for (see model/identity.ts): a category field's
@@ -1060,11 +1079,14 @@ export class ChartModel {
           ? pairing.field
           : series;
     });
-    const featured = this.#features?.compile(read, marks, this.#featured, {
-      scopes: positions.map((i) => scopes[i]),
-      positions,
-      field: fieldScope,
-    });
+    const featured =
+      plain && named && !needsFeatures(config, plain)
+        ? plainFeatures(marks, plain)
+        : this.#features?.compile(read, marks, this.#featured, {
+            scopes: positions.map((i) => scopes[i]),
+            positions,
+            field: fieldScope,
+          });
     // Tables give their values slots in the order marks read them.
     for (const fields of dictionaries.values()) fields.sort((a, b) => a.at - b.at);
     const theme = resolveTheme(read.theme, page);
@@ -1076,6 +1098,8 @@ export class ChartModel {
       this.#unnamed = unnamed;
     }
     this.#clash = !named;
+    this.#plain = plain;
+    this.#axes = plain && !compiled ? fieldAxes(marks, plain) : undefined;
     this.#source = source;
     this.#compiled = compiled;
     for (const layout of layouts) {
@@ -1117,16 +1141,19 @@ export class ChartModel {
    */
   lacks(): [boolean, boolean, boolean, boolean] {
     const config = this.#source;
-    const features = needsFeatures(config);
+    const marks = needsFeatures(config, this.#plain);
+    const features = marks > 0 || this.#clash;
     // Panels' own visibility, and marks hidden whole or rows by value, show
     // on legends as the guide compiler lists them.
+    const guides =
+      needsGuides(config, this.#plain) ||
+      this.hidden.panels.size > 0 ||
+      [...this.hidden].some((key) => key.startsWith('{"mark":'));
     return [
-      !this.#guides &&
-        (needsGuides(config) ||
-          this.hidden.panels.size > 0 ||
-          [...this.hidden].some((key) => key.startsWith('{"mark":'))),
-      !this.#features && (features > 0 || this.#clash),
-      !LOADED[2] && features > 1,
+      !this.#guides && guides,
+      !this.#features && features,
+      // Both compilers read displays through the display code.
+      !LOADED[2] && (marks > 1 || (!!config.fields && (guides || features))),
       // A mark's tooltip shows fields, content, a heading, or a total.
       !this.writers && config.marks.some(({ spec }) => spec.tooltip || spec.nodeTooltip),
     ];
@@ -1531,7 +1558,15 @@ export class ChartModel {
 
   /** An axis' context, with how the guide compiler plans its ticks where it does. */
   #axisContext(context: AxisContext, scale: string, panel?: number): AxisContext {
-    return this.#compiled?.context(context, scale, panel) ?? context;
+    if (!this.#axes) return this.#compiled?.context(context, scale, panel) ?? context;
+    const shown = this.#axes(context, scale);
+    // An axis' own tooltipFormat goes over its fields' formats (see `ShownField.over`).
+    return context.spec?.tooltipFormat
+      ? {
+          ...shown,
+          formatValue: Object.assign(valueFormatter(context, String).bind(null), { own: true }),
+        }
+      : shown;
   }
 
   #context(): BandContext {
@@ -4985,12 +5020,12 @@ export class ChartModel {
    * mark `index`'s table, or without one, of the first mark's that has it.
    */
   fieldLabel(field: string, index?: number): string {
-    const marks = this.#config.marks as readonly Mark[];
+    const config = this.#config;
     const table =
       index === undefined
-        ? marks.find(({ table }) => table?.has(field))?.table
-        : marks[index]?.table;
-    return this.#featured?.fields?.of(table, field)?.label ?? field;
+        ? tableOf(config, field)
+        : (config.marks[index] as Mark | undefined)?.table;
+    return labelOf(field, table, this.#featured?.fields);
   }
 
   /** What the last scene's series marks left out, read again once what it depends on changes. */
@@ -5348,6 +5383,16 @@ function numberFormatter(locale: string | undefined): Formatter {
 /** The category at a band index, as its axis writes it. */
 function categoryOf(texts: readonly string[]): Formatter {
   return (value) => texts[Math.round(value)] ?? "";
+}
+
+/** The table of the first of the chart's marks reading one with field `field`. */
+function tableOf(config: ChartConfig, field: string): Table | undefined {
+  return (config.marks as readonly Mark[]).find(({ table }) => table?.has(field))?.table;
+}
+
+/** The label the displays `fields` give field `field` of `table`, else its name. */
+function labelOf(field: string, table: Table | undefined, fields: ChartFields | undefined): string {
+  return fields?.of(table, field)?.label ?? field;
 }
 
 /** Whether scenes describe bars and slices for value transitions (`animation.values`). */

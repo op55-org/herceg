@@ -377,19 +377,30 @@ the chart's `DisplayCode` in `model/features.ts`): `fields/` (rules,
 checks, displays compiled for the chart), what axes read
 (`guides/fields.ts`), series' names and value writers
 (`marks/features/names.ts`), and labels' content
-(`marks/features/label-displays.ts`). `needsFeatures` says a configuration
-needs it where it gives `fields` or a mark names series by parts; a live
+(`marks/features/label-displays.ts`). A configuration needs it where its
+`fields` give more than labels and Intl formats, where they go with
+something a compiler draws, or where a mark names series by parts; a live
 chart loads it with the guide and feature compilers before its first
 frame, and holds it in `LOADED` (`model/guides.ts`), which the compilers
 read through their kit (`GUIDE_KIT.loaded`), so neither imports it and
 charts without displays load none of it. Static output loads it with the
 compilers (`render/compilers.ts`).
 
+- **Labels and Intl formats** are read by the chart's first code
+  (`plainFields`, `fields/plain.ts`): undefined unless it reads every
+  display given and nothing drawn asks more of them. It never refuses:
+  whatever it does not know (a misspelled option too, which
+  `resolvedOptions` does not give back) loads the display code, whose
+  checks name it. What both write is written once, in the core, and handed
+  to the display code in the kit: values' writers (`fieldWriters`), the
+  format fields on an axis agree on (`fieldAxes`, `fields/axes.ts`), and
+  series' names (`seriesNames`, `marks/series-names.ts`).
+  `test/fields/plain.test.ts` holds the two paths to the same scene.
 - **Compiled once** per displays object, locale, and zone
   (`chartFieldsOf`): both compilers and charts sharing displays read one
   `ChartFields`, whose `of(table, field)` caches each field's display.
-- **Names** are set where the feature compiler attaches each series'
-  features: a series is named by its mark's `label` parts, else its value
+- **Names** are set where the feature compiler, or `plainFeatures` in its
+  place, attaches each series' features: a series is named by its mark's `label` parts, else its value
   field's label or its series value's text, and given its value writer
   (`Series.write`), which inspection, the text alternative, and point
   labels read. Legend entries several series share through a color field

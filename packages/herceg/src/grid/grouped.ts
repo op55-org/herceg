@@ -10,7 +10,7 @@ import { keyComparator, positions, rowComparator, rowSorter, type SortKey } from
 import type { RowView } from "../data/row-view.ts";
 import type { DataSelection } from "../data/selection.ts";
 import type { Table } from "../data/table.ts";
-import { missingValue } from "../fields/display.ts";
+import { missingValue } from "../fields/values.ts";
 import { numberFormatter } from "../format/format.ts";
 import type { CellFieldKind } from "./cells.ts";
 import {

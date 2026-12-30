@@ -67,16 +67,18 @@ hg.Chart(df, time_zone="UTC",
 
 ### The guide compiler
 
-The automatic axes and legend, tick counts, and Intl formats are in every
-chart's bundle. A chart asking for more loads a guide compiler, once per
+The automatic axes and legend, tick counts, axis titles, and Intl formats,
+an axis' own or its [fields'](fields.md#charts), are in every chart's bundle. A chart asking for more loads a guide compiler, once per
 page, and draws its first frame when it has loaded (`chart.loading`
 settles then); static output brings it along. A chart asks for more with:
 
-- `guides`, `fields`, or a scale in `scales` other than a scale of
+- `guides`, `fields` that give more than labels and Intl formats
+  ([Charts](fields.md#charts)), or a scale in `scales` other than a scale of
   categories (`"ordinal"`) or an `"identity"` scale;
-- on `x`, `y`, `yRight`, or a subplot's own: `padding`, `place`,
-  `room`, or `order`; `ticks` other than a number (`{ count }` included); a `title`
-  or `grid` object; a `format` or `tooltipFormat` other than Intl options
+- on `x`, `y`, `yRight`, or a subplot's own: `padding` other than `"auto"`,
+  `place`, `room`, or `order`; `ticks` other than a count (`6` or
+  `{ count: 6 }`; in a subplot's own, only the number); a `grid` object; a
+  `format` or `tooltipFormat` other than Intl options
   (a pattern, a duration, a unit with prefixes, a fiscal year, a
   function);
 - tick labels aligned by style (`align` or `verticalAlign` in a

@@ -23,7 +23,7 @@ import {
 import type { PositionField, Schema, Table } from "../data/table.ts";
 import type { RowTotals } from "../data/totals.ts";
 import { wholeTable } from "../encoding/channel-scales.ts";
-import { missingValue } from "../fields/display.ts";
+import { missingValue } from "../fields/values.ts";
 import type { SelectionLineage } from "../model/lineage-binding.ts";
 import type { LineageGrid, LineageKit } from "../model/lineage-kit.ts";
 import {

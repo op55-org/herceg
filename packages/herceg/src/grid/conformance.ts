@@ -19,7 +19,7 @@
 // letters, single capitals, or ISO dates, which any text order puts in the
 // same order and any text equality tells apart.
 
-import { missingValue } from "../fields/display.ts";
+import { missingValue } from "../fields/values.ts";
 import {
   acrossBlock,
   acrossBlockSize,

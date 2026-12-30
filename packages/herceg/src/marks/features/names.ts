@@ -1,15 +1,13 @@
-// Series' names and value writers from the chart's field displays and a
-// mark's `label` parts (docs/guide/fields.md, "Names"): a series is named
-// by its parts, else by its value field's label (wide data, one series) or
-// its series value as its field's display writes it (long data); a pair of
-// a value field and a series value by a name of its own (`pairNames`),
-// else by its parts or both displays; legend entries several series share
-// through a color field are named by that value; and each series writes
-// its values through its value field's display. Names are text only:
+// Series' names from the chart's field displays and a mark's `label` parts
+// (docs/guide/fields.md, "Names"): a series is named by its parts, a pair
+// of a value field and a series value by a name of its own (`pairNames`)
+// first, else both as the displays name them (marks/series-names.ts, which
+// gives series their value writers too); legend entries several series
+// share through a color field are named by that value. Names are text only:
 // identities, keys, and colors stay raw.
 
 import type { Table } from "../../data/table.ts";
-import type { ChartFields, ShownField } from "../../fields/chart.ts";
+import type { ChartFields } from "../../fields/chart.ts";
 import type { FeatureKit, MarkFeatures } from "../../model/features.ts";
 import type { NamePart } from "../../spec/encoding.ts";
 import type { PairName } from "../../spec/spec.ts";
@@ -70,71 +68,32 @@ export function naming(
       ? scope.field
       : undefined;
   if (parts) checkParts(kit, parts, mark, series, color, at);
-  const paired = !!mark.identity?.pairs;
-  const of = (field: string | undefined) =>
-    field === undefined ? undefined : fields?.of(table, field);
-  const bySeries = of(series);
-  const byColor = of(color);
-  const seriesText = bySeries?.writer();
-  const colorText = byColor?.writer();
+  const names = kit.seriesNames(mark, fields);
+  const colorText = names.of(color)?.text;
   const shared = color === undefined ? undefined : scope?.color;
   // Each mark sharing entries through its color field names them by its field's display.
   if (shared !== undefined) entries.set(shared, [...(entries.get(shared) ?? []), [table!, color!]]);
-  // Writers of each value field, made once.
-  const writers = new Map<string, Series["write"]>();
-  const writerOf = (field: string) => {
-    if (!writers.has(field)) writers.set(field, valueWriter(mark, of(field)));
-    return writers.get(field);
-  };
-  // A series' value field of the mark's table: for a summary of one, that
-  // field where its values are the field's (a box plot's medians), not
-  // counts of it; for a range, its high end (a band's ends are its fields,
-  // and its series' none).
-  const [low, high] = mark.identity!.values;
-  const valueField = (s: Series) =>
-    mark.summarizes
-      ? mark.summarizes === "values"
-        ? low
-        : undefined
-      : (s.field ?? (s.range ? high : undefined));
-  /** A series value as its field's display writes it (null, the missing category, as its missing text). */
-  const valueName = (value: string | null) => (seriesText ? seriesText(value) : (value ?? "–"));
-  /** A value field's label. */
-  const fieldName = (field: string) => of(field)?.label ?? field;
-  /** A pair's default name: both parts as their displays write them ("Revenue, North"). */
-  const pairName = (pair: SeriesPair) => `${fieldName(pair.field)}, ${valueName(pair.value)}`;
-  /**
-   * A series' own name: its value field's label (a summary's field, of
-   * counts too), its series value as written, or a pair's both.
-   */
-  const ownName = (s: Series, source: string | null): string => {
-    if (s.pair) return pairName(s.pair);
-    if (series !== undefined) return valueName(source);
-    // Without a series field, sources are value fields.
-    const field = mark.summarizes ? low! : (s.field ?? source!);
-    return of(field)?.label ?? (mark.summarizes ? field : source!);
-  };
   // How a pair a scale's domain lists is named before the mark draws it:
   // by its own name, else its parts where they read nothing of its rows.
-  if (paired)
+  if (mark.identity?.pairs)
     pairs.set(mark, (pair) => {
       const named = ownNames?.get(pairKey(pair));
       if (named !== undefined) return named;
-      if (!parts) return pairName(pair);
+      if (!parts) return names.pair(pair);
       const written = parts.map((part) =>
         typeof part === "string"
           ? part
           : part.series
-            ? pairName(pair)
+            ? names.pair(pair)
             : part.seriesPart === "field"
-              ? fieldName(pair.field)
+              ? names.field(pair.field)
               : part.seriesPart === "series" || part.field === series
-                ? valueName(pair.value)
+                ? names.value(pair.value)
                 : part.label !== undefined
-                  ? (of(part.label)?.label ?? part.label)
+                  ? names.field(part.label)
                   : undefined,
       );
-      return written.every((text) => text !== undefined) ? written.join("") : pairName(pair);
+      return written.every((text) => text !== undefined) ? written.join("") : names.pair(pair);
     });
   /** What a part of a series' identity reads, raw: its parts' text, a field's name for its label. */
   const raw = (source: string) =>
@@ -148,13 +107,12 @@ export function naming(
       const inner = palette(p);
       return single
         ? (key, given, paint, entry) =>
-            inner(key, Array.isArray(given) ? raw(sourceOf(key)!) : given, paint, entry)
+            inner(key, Array.isArray(given) ? raw(names.source(key)!) : given, paint, entry)
         : inner;
     };
     base.attach = (s) => {
-      const source = sourceOf(s.key);
       if (single && Array.isArray(s.label)) {
-        s.label = raw(source!);
+        s.label = raw(names.source(s.key)!);
         if (own !== undefined && s.entry?.startsWith(own))
           s.entry = `${own}${JSON.stringify(s.label)}}`;
       }
@@ -174,13 +132,13 @@ export function naming(
           ? parts
               .map((part, i) => {
                 if (typeof part === "string") return part;
-                if (part.series) return ownName(s, source);
+                if (part.series) return names.own(s);
                 if (part.seriesPart !== undefined)
                   return part.seriesPart === "field"
-                    ? fieldName(s.pair!.field)
-                    : valueName(s.pair!.value);
-                if (part.label !== undefined) return of(part.label)?.label ?? part.label;
-                if (part.field === series) return s.pair ? valueName(source) : ownName(s, source);
+                    ? names.field(s.pair!.field)
+                    : names.value(s.pair!.value);
+                if (part.label !== undefined) return names.field(part.label);
+                if (part.field === series) return s.pair ? names.value(s.pair.value) : names.own(s);
                 // Missing throughout the series, it is its missing text.
                 if (held === undefined && missingIn(s, table!, part.field))
                   return colorText ? colorText(null) : "–";
@@ -189,63 +147,24 @@ export function naming(
                     code: "series-varies",
                     path: `marks[${at.index}].label[${i}].field`,
                     mark: at.mark,
-                    message: `${at.path} label[${i}].field: "${part.field}" changes within series "${ownName(s, source)}"; a name reads a field constant within each series`,
+                    message: `${at.path} label[${i}].field: "${part.field}" changes within series "${names.own(s)}"; a name reads a field constant within each series`,
                   });
                 return colorText ? colorText(held) : (held ?? "–");
               })
               .join("")
-          : // A single series' name the mark gives wins, its field's name too.
-            series === undefined && typeof label === "string" && s.label === label
-            ? s.label
-            : ownName(s, source);
+          : names.own(s);
 
       // An entry shared through the color field is named by its value, as
       // the marks sharing it write it where they all write it alike; one a
       // pair's part names, by that part.
       if (s.entryLabel !== undefined && shared !== undefined)
         s.entryLabel = fields?.entry(entries.get(shared)!, s.entryLabel) ?? s.entryLabel;
-      else if (s.pair && s.entryLabel !== undefined)
-        s.entryLabel =
-          mark.identity?.pairs?.color === "field"
-            ? fieldName(s.pair.field)
-            : valueName(s.pair.value);
+      else if (s.pair && s.entryLabel !== undefined) s.entryLabel = names.entry(s.pair);
       else if (parts && s.entry !== undefined) items?.own(s.entry);
-      // A range's low end is its first field's (a band's low field; an error
-      // bar's low end, or its center).
-      const field = valueField(s);
-      if (field !== undefined) s.write = writerOf(field);
-      if (s.range && low !== undefined) s.write0 = writerOf(low);
-      s.about = of(field)?.description;
-      s.fields = fields;
+      names.write(s);
     };
     return base;
   };
-}
-
-/**
- * How a series of `mark` writes the values of a number or time field with
- * display `shown` in tooltips, the keyboard, and the text alternative,
- * given how the surface writes them otherwise (`fallback`: its axis'
- * writer in the panel inspected, a subplot's or a named scale's, with
- * their formats and guides; numbers as charts write them without one):
- * missing values and mappings as the display says; else the axis' own
- * `tooltipFormat`; else the field's format; else `fallback` (see
- * `ShownField.over`). Undefined where the display of a number field
- * writes nothing of its own.
- */
-function valueWriter(mark: Mark, shown: ShownField | undefined): Series["write"] {
-  // Times are written as times, whatever else their display gives.
-  if (
-    !shown ||
-    shown.kind === "category" ||
-    (shown.kind !== "time" && !shown.format && !shown.textKey)
-  )
-    return undefined;
-  // Rugs place values along the axis they are inspected along; other marks across it.
-  const onX = mark.spec.type === "rug" ? mark.tooltip === "x" : mark.tooltip === "y";
-  // Times a mark places on an axis of numbers (bars' lengths) are written as times.
-  const numbers = shown.kind === "time" && mark.channelKind?.(onX ? "x" : "y") !== "time";
-  return (fallback) => shown.over(fallback, numbers);
 }
 
 /** The marks whose series may be pairs of several value fields and a series field's values. */
@@ -398,15 +317,4 @@ function missingIn(s: Series, table: Table, field: string): boolean {
   const { codes } = table.categories(field as never);
   for (let k = 0; k < s.length; k++) if (codes[s.rows ? s.rows[k]! : k]! >= 0) return false;
   return true;
-}
-
-/**
- * A series' source, from its key (see `seriesKey`): a y field, or a series
- * field's value, a pair's too.
- */
-function sourceOf(key: string): string | null {
-  const source = (JSON.parse(key) as unknown[])[1];
-  if (source !== null && typeof source === "object")
-    return (source as { value: string | null }).value;
-  return source === null ? null : String(source);
 }

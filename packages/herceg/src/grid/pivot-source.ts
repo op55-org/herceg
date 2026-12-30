@@ -7,7 +7,7 @@
 // (`checkPivotWindow`) and packs its results in reading order.
 
 import type { GroupKey } from "../data/groups.ts";
-import { missingValue } from "../fields/display.ts";
+import { missingValue } from "../fields/values.ts";
 import { fits, groupLevels } from "./group-keys.ts";
 import { compareKeys } from "./key-order.ts";
 import { MAX_KEYS, pivotTotals } from "./pivot-query.ts";
