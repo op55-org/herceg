@@ -149,7 +149,7 @@ describe("long category names along y", () => {
           );
           expect(written).toHaveLength(6);
           for (const text of written) {
-            expect(text.textContent).toMatch(/…$/);
+            expect(text.textContent).toContain("…");
             const { left, right } = text.getBoundingClientRect();
             expect(left - box.left).toBeGreaterThanOrEqual(
               side === "left" ? 0 : plot.x + plot.width,

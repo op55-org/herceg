@@ -958,7 +958,8 @@ describe("the keyboard tooltip", () => {
 
 describe("category names shortened on their axis", () => {
   it("are read, shown, and reported whole, where two are drawn alike", async () => {
-    const names = ["north", "south"].map((end) => `A region with a very long name, ${end}`);
+    // Alike at both ends, which are what is drawn of them.
+    const names = ["north", "south"].map((part) => `A region with a long name, ${part}, by shop`);
     const chart = await mount(
       {
         marks: [bar(table({ name: names, v: [1, 2] }), { x: "v", y: "name" })],
@@ -971,7 +972,7 @@ describe("category names shortened on their axis", () => {
     );
     const [first, second] = drawn.map((text) => text.textContent!);
     expect(drawn).toHaveLength(2);
-    expect(first).toMatch(/…$/);
+    expect(first).toContain("…");
     expect(second).toBe(first);
 
     chart.root.focus();

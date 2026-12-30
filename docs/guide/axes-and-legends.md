@@ -757,12 +757,16 @@ fits, whatever the chart's width:
 
 Turned names longer than 30% of the chart's height (48 px at least) are
 shortened with an ellipsis. Names are left out only where bands are narrower
-than a line of text: then every second is written, turned. Where that is not
-enough, or where as many fit flat, names are flat, as many as fit; long ones,
-over 30% of the plot's width, stay turned instead, as many as fit. Names are
-also flat, some left out and long ones shortened to that width, where the
-chart is too low to leave its plots 48 px beside turned ones. Tooltips and
-the keyboard read every name whole.
+than a line of text: then as many as fit are written, turned, or flat where
+no fewer fit so. Two kinds of names are left out rather than turned:
+
+- numbers a step apart, such as days or years;
+- names of a chart too low to leave its plots 48 px beside turned ones, whose
+  long ones are shortened to 30% of the width.
+
+Names are shortened at their ends, or all in the middle where two would read
+alike otherwise ("Distrib…er East", "Distrib…er West"), beside a y axis too.
+Tooltips and the keyboard read every name whole.
 
 Panels sharing the axis write its names alike, and a live chart goes back to
 an earlier way only once names fit it with some room to spare. An axis whose
@@ -782,9 +786,10 @@ Category names beside a y axis wider than 30% of the chart's width (48 px at
 least) are shortened with an ellipsis, in every `overlap` mode; tooltips and
 the keyboard still read them whole. Smaller print on an axis moved to the
 right writes no longer names than the default size would. Give the axis a
-[`room`](#axes) to choose the width yourself. Where names, with all their
-lines, would meet the next ones, only every second is written, or every
-third, and so on; `overlap: "show"` writes them all, meeting or not:
+[`room`](#axes) to choose the width yourself. Each band is named where it is
+as tall as the text of its name (about 14 px for text of 12 px). Where names,
+with all their lines, would meet the next ones, only every second is written,
+or every third, and so on; `overlap: "show"` writes them all, meeting or not:
 
 ```ts
 axis({ scale: "y", room: { max: 160 }, labels: { overlap: "show" } })

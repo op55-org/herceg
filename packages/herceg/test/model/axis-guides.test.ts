@@ -989,7 +989,7 @@ describe("category names along y", () => {
 
   it("are shortened on a listed axis as on the automatic one, whatever overlap says", () => {
     expect(drawn).toHaveLength(6);
-    for (const label of drawn) expect(label).toMatch(/^A product.*…$/);
+    for (const label of drawn) expect(label).toMatch(/^A pro.*….*\d$/);
     for (const labels of [{ overlap: "show" }, { overlap: "hide" }, { gap: 8 }] as const) {
       const scene = chart({ guides: [axis({ scale: "y", labels })] });
       const names = namesOn(scene, "left");
@@ -1023,7 +1023,7 @@ describe("category names along y", () => {
         // Past the chart's own 8 px.
         expect(x).toBe(8 + room);
         for (const { text, left, right } of namesOn(scene, "left")) {
-          expect(text).toMatch(/^A prod.*…$/);
+          expect(text).toMatch(/^A.*….*\d$/);
           expect(left).toBeGreaterThanOrEqual(x - room - 0.5);
           expect(right).toBeLessThan(x);
         }
@@ -1050,7 +1050,7 @@ describe("category names along y", () => {
     const least = chart({ y: { room: { min: 180 } } });
     expect(plotOf(least).x).toBe(8 + 180);
     for (const { text, left, right } of namesOn(least, "left")) {
-      expect(text).toMatch(/^A product with a long .*…$/);
+      expect(text).toMatch(/^A product wit.*….*\d$/);
       expect(left).toBeGreaterThanOrEqual(8);
       expect(right - left).toBeGreaterThan(SHARE);
     }
@@ -1100,7 +1100,8 @@ describe("category names along y", () => {
         return { plot: plotOf(scene), sides: inside(scene, width, width === 220 ? 31 : 48) };
       };
       const narrow = at(220);
-      for (const names of narrow.sides) for (const text of names) expect(text).toMatch(/^A.*…$/);
+      for (const names of narrow.sides)
+        for (const text of names) expect(text).toMatch(/^A.*….*\d$/);
       // As wide as with the share alone.
       const alone = build({ marks: six, y: { title: "Product" }, ...config }, 220, 260).scene;
       expect(narrow.plot).toEqual(plotOf(alone));
@@ -1147,7 +1148,7 @@ describe("category names along y", () => {
     );
     expect(axesOf(scene).map(({ scale }) => scale)).toContain("rate");
     for (const { text, left } of namesOn(scene, "left")) {
-      expect(text).toMatch(/^A.*…$/);
+      expect(text).toMatch(/^A.*….*\d$/);
       expect(left).toBeGreaterThanOrEqual(8);
     }
     expect(plotOf(scene).width).toBeGreaterThanOrEqual(48);
@@ -1181,7 +1182,7 @@ describe("category names along y", () => {
       }),
     ];
   };
-  const short = /^A product.*…$/;
+  const short = /^A pro.*….*\d$/;
 
   it("shorten where new rows crowd the plot, value axes kept, and grow as they leave it room", () => {
     const rates = table({ v: [1, 6], rate: [0, 2] });

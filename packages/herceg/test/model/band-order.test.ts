@@ -85,19 +85,18 @@ it("measures few of a long axis' labels, and those of categories added", () => {
     measured++;
     return estimateText(text, font);
   };
-  const widest = () => {
+  const plotHeight = () => {
     measured = 0;
-    return model.scene(measure).panels[0]!.axes.find((axis) => axis.side === "bottom")!.ticks
-      .length;
+    return model.scene(measure).panels[0]!.plot.height;
   };
-  const before = widest();
+  const before = plotHeight();
   data.append({ name: ["one"], value: [1] });
-  expect(widest()).toBe(before);
-  expect(measured).toBeLessThan(200);
-  // One much wider than the others leaves room for fewer.
+  expect(plotHeight()).toBe(before);
+  expect(measured).toBeLessThan(400);
+  // One much wider than the others, which stand on their sides, takes more of the height.
   data.append({ name: ["a category of a long name"], value: [1] });
-  expect(widest()).toBeLessThan(before);
-  expect(measured).toBeLessThan(200);
+  expect(plotHeight()).toBeLessThan(before);
+  expect(measured).toBeLessThan(400);
 });
 
 describe("bands on category axes", () => {

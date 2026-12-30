@@ -19,6 +19,9 @@ const chart = (names: readonly string[]) => {
 };
 const SHOP = ["Electronics", "Home and garden", "Clothing", "Toys and games", "Books"];
 const DEPARTMENTS = Array.from({ length: 10 }, (_, i) => `Department ${i}`);
+const YEARS = Array.from({ length: 17 }, (_, i) => `${2010 + i}`);
+const TENTHS = Array.from({ length: 9 }, (_, i) => (i / 10).toFixed(1));
+const CODES = "US DE FR UK IT ES NL SE PL BE AT CH DK FI NO PT".split(" ");
 const stations = (count: number) => Array.from({ length: count }, (_, i) => `Station ${i}`);
 
 const across = (scene: Scene, panel = 0): AxisGuide =>
@@ -29,6 +32,19 @@ const names = (scene: Scene) =>
 const angle = (scene: Scene) =>
   across(scene).items.find((item): item is TextItem => item.type === "text")!.angle;
 
+describe("category names along y", () => {
+  it.each([{}, { guides: [axis({ scale: "y" })] }])("are written at each line they fit", (own) => {
+    const data = table({ name: stations(12), v: stations(12).map((_, i) => i) });
+    const drawn = (height: number) => {
+      const { scene } = build({ marks: [bar(data, { x: "v", y: "name" })], ...own }, 343, height);
+      const left = scene.panels[0]!.axes.find(({ side }) => side === "left")!;
+      return left.ticks.filter(({ label }) => label).length;
+    };
+    // Bands of 13.9 px for 12 px text, then of 13.4.
+    expect([206, 200].map(drawn)).toEqual([12, 6]);
+  });
+});
+
 describe("category names along x", () => {
   it.each([
     [900, SHOP, 0, SHOP],
@@ -37,8 +53,15 @@ describe("category names along x", () => {
     [500, stations(24), -90, stations(24)],
     // Bands narrower than a line: every second, still turned.
     [500, stations(48), -90, stations(48).filter((_, i) => i % 2 === 0)],
-    // Turned ones would lose more than every second.
-    [500, stations(80), 0, stations(80).filter((_, i) => i % 12 === 0)],
+    // As many as fit, on a chart as narrow as a phone too.
+    [500, stations(80), -90, stations(80).filter((_, i) => i % 3 === 0)],
+    [200, stations(40), -90, stations(40).filter((_, i) => i % 4 === 0)],
+    // Numbers a step apart are skipped, not turned; codes, which are not, are.
+    [300, YEARS, 0, YEARS.filter((_, i) => i % 3 === 0)],
+    [190, TENTHS, 0, TENTHS.filter((_, i) => i % 2 === 0)],
+    // A blank name is no zero.
+    [200, ["", ...YEARS], -90, YEARS.filter((_, i) => i % 2)],
+    [300, CODES, -90, CODES],
     // As many of these short ones fit flat.
     [
       500,
@@ -80,7 +103,8 @@ describe("category names along x", () => {
             }
             // Neighbors by what parts them: their boxes flat, their lines turned.
             const turn = labels[0]!.angle;
-            const line = 15;
+            // A line of 12 px text, as near as names stand.
+            const line = turn ? 13.8 : 15;
             for (let k = 1; k < labels.length; k++) {
               const apart = turn
                 ? (labels[k]!.x - labels[k - 1]!.x) * Math.abs(Math.sin((turn * Math.PI) / 180))
@@ -110,10 +134,10 @@ describe("category names along x", () => {
       expect(Math.min(...starts)).toBeGreaterThan(0);
       return [items[0]!.angle, items.length];
     };
-    // Every third, then too low a chart for turned ones.
+    // Every second, then too low a chart for turned ones.
     for (const own of [{}, listed]) {
-      expect(drawn(260, own)).toEqual([-90, 14]);
-      expect(drawn(90, own)).toEqual([0, 4]);
+      expect(drawn(260, own)).toEqual([-90, 20]);
+      expect(drawn(90, own)).toEqual([0, 3]);
     }
     // Beside such an axis, another whose labels say how they lie does as they say.
     const second = (labels: object) => {
@@ -126,6 +150,18 @@ describe("category names along x", () => {
     expect(second({ rotation: 0 })).toEqual([0, 40, long[0]]);
     for (const labels of [{ overlap: "hide" }, { inside: true }])
       expect(second(labels)).toEqual([0, 1, long[0]]);
+  });
+
+  it("are no fewer in a wider chart", () => {
+    const { model } = build(chart(stations(80)), 160);
+    let most = 0;
+    for (let width = 160; width <= 900; width += 9) {
+      model.setSize(width, 240, 1);
+      const written = names(model.scene(estimateText)).length;
+      expect(written, `at ${width} px`).toBeGreaterThanOrEqual(most);
+      most = written;
+    }
+    expect(most).toBe(40);
   });
 
   it("keep their way while a live chart's width moves a little", () => {
@@ -149,6 +185,28 @@ describe("category names along x", () => {
     const { model } = build(chart(stations(24)), 500);
     model.update(chart(SHOP));
     expect(names(model.scene(estimateText))).toEqual(names(build(chart(SHOP), 500).scene));
+  });
+
+  it("are cut in the middle where two would read alike, beside a plot and turned under it", () => {
+    const centers = ["East", "West", "Midlands"].map((name) => `Distribution Center ${name}`);
+    const data = table({ name: centers, v: [3, 2, 1] });
+    for (const own of [{}, { guides: [axis({ scale: "x" }), axis({ scale: "y" })] }]) {
+      const under = build({ marks: [bar(data, { x: "name", y: "v" })], ...own }, 160).scene;
+      const beside = build({ marks: [bar(data, { x: "v", y: "name" })], ...own }, 304).scene;
+      const left = beside.panels[0]!.axes.find(({ side }) => side === "left")!;
+      expect(names(under)).toEqual(["Distri…r East", "Distrib…r West", "Distrib…idlands"]);
+      expect(left.ticks.map(({ label }) => label)).toEqual([
+        "Distrib…er East",
+        "Distrib…er West",
+        "Distrib…idlands",
+      ]);
+    }
+    // On one line, as those cut at their ends are, which are placed by theirs.
+    const halls = Array.from({ length: 8 }, (_, i) => `Distribution center East\nH${i}`);
+    const rows = table({ name: halls, v: halls.map((_, i) => i) });
+    const { scene } = build({ marks: [bar(rows, { x: "v", y: "name" })] }, 300, 160);
+    const left = scene.panels[0]!.axes.find(({ side }) => side === "left")!;
+    expect(left.ticks[7]!.label).toBe("Distrib…ast H7");
   });
 
   it("are chosen together by panels sharing the axis, and leave rows of panels their height", () => {

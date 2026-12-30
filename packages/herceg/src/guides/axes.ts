@@ -517,12 +517,12 @@ function roomFit(
   label: TextPaint,
   gap: number,
   measure: MeasureText,
-): ((text: string) => string) | undefined {
+): ((text: string, middle?: boolean) => string) | undefined {
   const { room } = axis;
   // Rows of labels along x are left out whole instead (see `rowsKept`).
   if (!room || labels.inside || axis.across) return undefined;
   const width = room.max - aroundText(kit, axis.layers, labels, label, gap);
-  return (text) => fitLines(kit, text, width, measure, label.css);
+  return (text, middle) => fitLines(kit, text, width, measure, label.css, middle);
 }
 
 /** `text` shortened to `width` pixels in font `css` as a room shortens labels (see `roomFit`). */
@@ -532,9 +532,10 @@ function fitLines(
   width: number,
   measure: MeasureText,
   css: string,
+  middle?: boolean,
 ): string {
   const lines = text.split("\n").map((line) => {
-    const shown = kit.fitText(line, width, measure, css);
+    const shown = kit.fitText(line, width, measure, css, false, middle);
     return measure(shown, css) <= width ? shown : "";
   });
   return lines.some((line) => line) ? lines.join("\n") : "";
@@ -1593,31 +1594,32 @@ function namesFit(
 }
 
 /** Names as `namesOf` shortened them, by plan: a scene asks for each several times. */
-const shortened = new WeakMap<AxisPlan, { of: string; names: string[] }>();
+const shortened = new WeakMap<AxisPlan, { of: string; names: string[]; middles: string[] }>();
 
-/** The name of each of `plan`'s bands in font `css`, shortened as `fit` says. */
+/** The name of each of `plan`'s bands in font `css`, shortened as `fit` says, or in its `middle`. */
 function namesOf(
   kit: GuideKit,
   plan: AxisPlan,
   fit: NamesFit | undefined,
   css: string,
   measure: MeasureText,
-): (band: number) => string {
+): (band: number, middle?: boolean) => string {
   const texts = plan.texts!;
   if (!fit) return (band) => texts[band]!;
   const { most, lines } = fit;
   const of = `${css} ${most} ${lines}`;
   let kept = shortened.get(plan);
   if (kept?.of !== of) {
-    kept = { of, names: [] };
+    kept = { of, names: [], middles: [] };
     shortened.set(plan, kept);
   }
-  const { names } = kept;
-  return (band) => {
-    names[band] ??= lines
-      ? fitLines(kit, texts[band]!, most, measure, css)
-      : kit.fitText(texts[band]!, most, measure, css);
-    return names[band];
+  const { names, middles } = kept;
+  return (band, middle) => {
+    const written = middle ? middles : names;
+    written[band] ??= lines
+      ? fitLines(kit, texts[band]!, most, measure, css, middle)
+      : kit.fitText(texts[band]!, most, measure, css, false, middle);
+    return written[band];
   };
 }
 
@@ -1744,11 +1746,19 @@ export function layered(
             );
       if (names) {
         const written = namesOf(kit, plan, axis.names, label.css, measure);
+        const nameOf = (band: number, middle?: boolean) => {
+          const name = written(band, middle);
+          return fit ? fit(name, middle) : name;
+        };
         const all = labels && (labels.rotation !== undefined || labels.overlap !== undefined);
         const meet =
           all || (axis.across && !laid)
             ? undefined
-            : meetsAs(kit, axis, layer, label, measure, { at: 0, within });
+            : meetsAs(kit, axis, layer, label, measure, {
+                at: 0,
+                within,
+                height: kit.nameHeight,
+              });
         // Each is written once, to find whether it meets another and as it is drawn.
         const tried: AxisTick[] = [];
         for (let every = all ? 1 : (plan.every ?? 1), met = true; met; every++) {
@@ -1757,11 +1767,10 @@ export function layered(
           // The last name written: blank ones draw nothing to meet.
           let last: AxisTick | undefined;
           for (let band = 0; band < names.length; band += every) {
-            const name = written(band);
             const tick = tried[band] ?? {
               position: plan.scale.map(band),
               value: band,
-              label: fit ? fit(name) : name,
+              label: nameOf(band),
             };
             tried[band] = tick;
             ticks.push(tick);
@@ -1771,6 +1780,12 @@ export function layered(
             }
           }
         }
+        const bands = ticks.map(({ value }) => value);
+        const apart = kit.fitApart(
+          bands.map((band) => names[band]!),
+          (k, middle) => (middle ? nameOf(bands[k]!, true) : ticks[k]!.label),
+        );
+        ticks = ticks.map((tick, k) => ({ ...tick, label: apart[k]! }));
       } else
         ticks = own.ticks.map((value, k) => ({
           position: own.scale.map(value),
@@ -2277,6 +2292,7 @@ function overlaps(
   angle: number,
   run: Run,
   align?: Align,
+  height = kit.textHeight,
 ): boolean {
   if (!first.label || !second.label) return false;
   // In pixel order, `a` before `b`, as reversed axes have them otherwise.
@@ -2285,7 +2301,7 @@ function overlaps(
   // One above the other, blocks meet within half of each one's height, or
   // aligned at their ticks, all of the one's that reaches toward the other.
   if (run === "along") {
-    const [above, below] = [kit.textHeight(paint, a.label), kit.textHeight(paint, b.label)];
+    const [above, below] = [height(paint, a.label), height(paint, b.label)];
     return d < (align === "start" ? above : align === "end" ? below : (above + below) / 2);
   }
   // Blocks aligned at their ticks meet where their extents do.
@@ -2328,6 +2344,8 @@ export function meetsAs(
     at: number;
     within?: readonly [number, number] | undefined;
     width?: number | undefined;
+    /** How tall labels along y count as: names, as near as they stand. */
+    height?: GuideKit["textHeight"];
   },
 ): LabelsMeet | undefined {
   const labels = layer.labels;
@@ -2362,7 +2380,8 @@ export function meetsAs(
           })
         : undefined;
   const drawnAt = (t: AxisTick) => (moved ? moved({ ...t, position: t.position + place!.at }) : t);
-  return (a, b) => overlaps(kit, drawnAt(a), drawnAt(b), paint, shaped, angle, run, flat);
+  return (a, b) =>
+    overlaps(kit, drawnAt(a), drawnAt(b), paint, shaped, angle, run, flat, place?.height);
 }
 
 /**

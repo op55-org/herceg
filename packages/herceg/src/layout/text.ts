@@ -362,8 +362,9 @@ export function forgetShapes(measure: MeasureText): void {
 /**
  * `text` shortened with an ellipsis, if needed, to at most `width` pixels;
  * with `cut`, text goes on past it (lines left out), so it ends with one
- * even where it fits. The ellipsis is "…", or "..." in fonts `measure`
- * refuses it in (supplied fonts without one, which exports would refuse).
+ * even where it fits, and with `middle`, its end is kept as its beginning
+ * is, on one line. The ellipsis is "…", or "..." in fonts `measure` refuses it in
+ * (supplied fonts without one, which exports would refuse).
  */
 export function fitText(
   text: string,
@@ -371,15 +372,35 @@ export function fitText(
   measure: MeasureText,
   font: string,
   cut = false,
+  middle = false,
 ): string {
   if (!cut && measure(text, font) <= width) return text;
   const ellipsis = ellipsisIn(measure, font);
   // Cut between code points so surrogate pairs stay whole.
-  const characters = Array.from(text);
-  const shortened = (n: number) => `${characters.slice(0, n).join("").trimEnd()}${ellipsis}`;
+  const characters = Array.from(middle ? oneLineText(text) : text);
+  const shortened = (n: number) => {
+    const ending = middle ? n >> 1 : 0;
+    const end = characters.slice(characters.length - ending).join("");
+    return `${characters
+      .slice(0, n - ending)
+      .join("")
+      .trimEnd()}${ellipsis}${end.trimStart()}`;
+  };
   // The most characters that fit, fewer than all unless cut.
   const most = characters.length - (cut ? 0 : 1);
   return shortened(bisect(most, (k) => measure(shortened(k + 1), font) <= width));
+}
+
+/**
+ * `texts` as `fit` shortens them, the k-th at its end, or all in their
+ * middles where two would read alike otherwise ("Department…").
+ */
+export function fitApart(
+  texts: readonly string[],
+  fit: (k: number, middle: boolean) => string,
+): string[] {
+  const fitted = texts.map((_, k) => fit(k, false));
+  return new Set(fitted).size < new Set(texts).size ? texts.map((_, k) => fit(k, true)) : fitted;
 }
 
 /**
@@ -572,6 +593,16 @@ export function textWidth(text: string, paint: TextPaint, measure: MeasureText):
 export function textHeight(paint: TextPaint, text = ""): number {
   const [top, , bottom] = paint.padding;
   return lineCount(text) * paint.lineHeight + (paint.background ? top + bottom : 0);
+}
+
+/**
+ * How near the middles of names of `text` in `paint` stand, one beside the
+ * other: their boxes' height, or without one their lines', the last only as
+ * tall as its letters need.
+ */
+export function nameHeight(paint: TextPaint, text = ""): number {
+  const { background, size, lineHeight } = paint;
+  return textHeight(paint, text) + (background ? 0 : size * 1.15 - lineHeight);
 }
 
 /** How far a block `width` wide and `height` tall, turned `angle` degrees, reaches down from its row's start. */

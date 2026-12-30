@@ -2991,6 +2991,7 @@ export class ChartModel {
     const naming = guided && xContexts.some(({ type }) => type === "band") && axesState([], []);
     // Names between rows of panels share the height.
     const nameDepth = nameRoom(height / (xBetween ? Math.ceil(panelCount / columns) : 1));
+    const widestPlot = (width - head.left - head.right) / (placement?.cells ? 1 : columns);
     let namesAbove = false;
     const xNames = xContexts.map(({ type }, h): AxisNames | undefined => {
       if (type !== "band") return undefined;
@@ -3014,7 +3015,8 @@ export class ChartModel {
       // Names nothing writes have nowhere to go.
       if (!widest) room = 0;
       const lines = texts.reduce((most, text) => Math.max(most, lineCount(text)), 1);
-      return { texts, paint, measure, widest, lines, room, most: Math.min(room, nameDepth) };
+      const most = Math.min(room, nameDepth);
+      return { texts, paint, measure, widest, lines, room, most, share: nameRoom(widestPlot) };
     });
     const planCategoriesX = (
       h: number,
@@ -3036,7 +3038,6 @@ export class ChartModel {
     // judged with its own margins.
     const heldWay = (h: number) => (lastKey && this.#names.get(xKeys[h]!)?.way) || 0;
     const stepOf = (h: number, size: number) => size / (xNames[h]!.texts.length + padding("x"));
-    const widestPlot = (width - head.left - head.right) / (placement?.cells ? 1 : columns);
     const nextFit = (names: AxisNames, h: number, way: number) =>
       fitNames(names, stepOf(h, widestPlot), heldWay(h), way);
     const nameFits =
@@ -3506,7 +3507,7 @@ export class ChartModel {
             const at = scale.map(tick);
             const size = textWidth(labels[k], paint, measure);
             const half = plan.angle
-              ? textDepth(0, textHeight(paint), 90 + plan.angle) / 2
+              ? textDepth(0, paint.background ? textHeight(paint) : paint.size, 90 + plan.angle) / 2
               : size / 2;
             const back = plan.angle ? textDepth(size, 0, 90 + plan.angle) + half : half;
             [lo, hi] = [Math.min(lo, at - back), Math.max(hi, at + half)];

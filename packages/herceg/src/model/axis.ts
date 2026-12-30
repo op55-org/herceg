@@ -8,7 +8,15 @@ import {
 import { plainFormatter } from "../format/plain.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { AxisOptions } from "../guides/options.ts";
-import { fitText, type MeasureText, shapedMeasure, textHeight, textWidth } from "../layout/text.ts";
+import {
+  fitApart,
+  fitText,
+  type MeasureText,
+  nameHeight,
+  shapedMeasure,
+  textHeight,
+  textWidth,
+} from "../layout/text.ts";
 import type { Breaks } from "../lod/m4.ts";
 import type { AxisBands } from "../marks/mark.ts";
 import {
@@ -648,7 +656,7 @@ export function planBandAxis(
   const { labels, texts } = bands;
   const scale = new BandScale(labels, range, padding);
   const step = Math.max(1e-9, Math.abs(scale.step));
-  const every = Math.max(1, Math.ceil((paint.lineHeight + 6) / step));
+  const every = Math.max(1, Math.ceil(nameHeight(paint) / step));
   // Each is written once, to find whether it meets another and as it is drawn.
   const names: string[] = [];
   for (let apart = every; ; apart++) {
@@ -660,11 +668,16 @@ export function planBandAxis(
       ticks.push(i);
       names[i] ??= fitText(texts[i]!, most, measure, paint.css);
       if (names[i]) {
-        const half = textHeight(paint, names[i]) / 2;
+        const half = nameHeight(paint, names[i]) / 2;
         meet ||= i * step - half < end;
         end = i * step + half;
       }
     }
-    if (!meet) return { scale, ticks, labels: ticks.map((i) => names[i]!), texts, every, most };
+    if (meet) continue;
+    const written = ticks.map((i) => texts[i]!);
+    const shown = fitApart(written, (k, middle) =>
+      middle ? fitText(written[k]!, most, measure, paint.css, false, true) : names[ticks[k]!]!,
+    );
+    return { scale, ticks, labels: shown, texts, every, most };
   }
 }

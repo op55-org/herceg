@@ -464,14 +464,14 @@ def test_long_category_names_on_a_listed_y_axis_stay_inside_the_chart():
 
     automatic = drawn()
     assert len(automatic[1]) == 6
-    assert all(text.endswith("…") for _, text in automatic[1])
+    assert all("…" in text for _, text in automatic[1])
     every = hg.TickLabels(overlap="show")
     assert drawn(labels=every) == automatic
     for labels in ({}, {"labels": every}):
         # The room, past the chart's own 8 px, ends at the plot.
         plot, shown = drawn(room=117, **labels)
         assert plot == 8 + 117
-        assert all(text.endswith("…") and at == plot - 8 for at, text in shown)
+        assert all("…" in text and at == plot - 8 for at, text in shown)
         # A room with a most takes the place of the names' share of the width.
         plot, shown = drawn(room=(None, 300), **labels)
         assert [text for _, text in shown] == names

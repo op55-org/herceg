@@ -5,8 +5,10 @@
 
 import {
   breakLine,
+  fitApart,
   fitText,
   type MeasureText,
+  nameHeight,
   oneLineText,
   textDepth,
   textHeight,
@@ -44,6 +46,8 @@ export interface AxisNames {
   /** The most pixels names may take below the plot: broken ones in the room their axis gives (0 where they stay flat), and turned ones. */
   readonly room: number;
   readonly most: number;
+  /** The most pixels a flat name wider than its band takes where some are left out. */
+  readonly share: number;
 }
 
 /** A way of writing names, by its place in `ANGLES`, and how deep they reach from their row's start. */
@@ -84,16 +88,22 @@ export function namesFit(names: AxisNames, step: number, held: number, way: numb
         );
       }) && depthOf(names, step, 1) <= room
     );
-  // Turned names are not worth less than the least they may take.
-  if (most < nameRoom(0)) return false;
-  const tall = textHeight(paint) * spare;
-  // Where flat ones would be shortened, or lose more than every second.
-  if (way === 4)
-    return (
-      widest > nameRoom(step * texts.length) * spare ||
-      (tall <= 2 * step && widest + APART > 2 * step * spare)
-    );
+  // Turned names are not worth less than the least they may take, and those
+  // left out of numbers a step apart are known from the others.
+  if (most < nameRoom(0) || stepped(texts)) return false;
+  const tall = nameHeight(paint) * spare;
+  // Where flat ones would be fewer.
+  if (way === 4) return Math.ceil(tall / step) < Math.ceil((widest + APART) / spare / step);
   return tall <= step * (way === 2 ? Math.SQRT1_2 : 1);
+}
+
+/** Whether `texts` are numbers a step apart, such as days or years. */
+function stepped(texts: readonly string[]): boolean {
+  const first = +texts[0]!;
+  const step = +texts[1]! - first;
+  // Within what adding decimals loses.
+  const near = (text: string, i: number) => Math.abs(+text - first - i * step) * 1000;
+  return texts.every((text, i) => !!text.trim() && near(text, i) < Math.abs(step));
 }
 
 /** How deep `names` reach from their row's start, written the way `way` says over bands `step` pixels wide. */
@@ -127,10 +137,10 @@ function brokenName(name: string, room: number, paint: TextPaint, measure: Measu
  * where names turned by 45 degrees, which run toward it from their ticks,
  * would cross that edge of the chart. Names that meet even so are left out:
  * every k-th is written, for the least k that keeps them apart, flat ones no
- * wider than their share of the plot, or than their bands.
+ * wider than their share, or than their bands.
  */
 export function planNames(
-  { texts, paint, measure, widest, room, most }: AxisNames,
+  { texts, paint, measure, widest, room, most, share }: AxisNames,
   bands: AxisBands,
   range: readonly [number, number],
   padding: number,
@@ -146,33 +156,27 @@ export function planNames(
   const sin = textDepth(1, 0, angle);
   const length = (most - textDepth(0, tall, angle)) / sin;
   // Labels that say how they lie keep their names whole.
-  const share =
-    way === THINNED && room
-      ? Math.max(nameRoom(step * texts.length), step - APART)
-      : Number.POSITIVE_INFINITY;
-  const cut = widest > share;
-  const every =
-    way === 1 ? 1 : Math.ceil((angle ? tall / sin : Math.min(widest, share) + APART) / step);
+  const limit = way === THINNED && room ? Math.max(share, step - APART) : Number.POSITIVE_INFINITY;
+  const cut = widest > limit;
+  const apart = angle ? nameHeight(paint) / sin : Math.min(widest, limit) + APART;
+  const every = way === 1 ? 1 : Math.ceil(apart / step);
   const ticks: number[] = [];
-  const labels: string[] = [];
-  for (let i = 0; i < texts.length; i += every) {
-    const text = texts[i]!;
-    ticks.push(i);
-    // The room a name turned by 45 degrees has to the edge.
-    const inside = angle === -45 ? Math.abs(scale.map(i) - edge) / sin - tall / 2 : length;
-    labels.push(
-      angle
-        ? fitText(oneLineText(text), Math.min(length, inside) - around, measure, paint.css)
-        : way === 1
-          ? brokenName(text, step, paint, measure).join("\n")
-          : cut
-            ? text
-                .split("\n")
-                .map((line) => fitText(line, share - around, measure, paint.css))
-                .join("\n")
-            : text,
-    );
-  }
+  for (let i = 0; i < texts.length; i += every) ticks.push(i);
+  const written = ticks.map((i) => (angle ? oneLineText(texts[i]!) : texts[i]!));
+  const fit = (line: string, width: number, middle: boolean) =>
+    fitText(line, width - around, measure, paint.css, false, middle);
+  const labels = fitApart(written, (k, middle) => {
+    const text = written[k]!;
+    if (angle) {
+      // The room a name turned by 45 degrees has to the edge.
+      const inside = Math.abs(scale.map(ticks[k]!) - edge) / sin - tall / 2;
+      return fit(text, angle === -45 ? Math.min(length, inside) : length, middle);
+    }
+    if (way === 1) return brokenName(text, step, paint, measure).join("\n");
+    if (!cut) return text;
+    const lines = text.split("\n");
+    return lines.map((line) => fit(line, limit, middle)).join("\n");
+  });
   return {
     scale,
     ticks,
@@ -180,6 +184,6 @@ export function planNames(
     texts,
     every,
     ...(way && way < THINNED && { angle }),
-    ...(cut && { most: share - around }),
+    ...(cut && { most: limit - around }),
   };
 }
