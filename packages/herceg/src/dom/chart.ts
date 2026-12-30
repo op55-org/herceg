@@ -673,6 +673,7 @@ export class MountedChart implements Chart, ExportsScene {
    */
   #described: string | undefined;
   #describeTimer: ReturnType<typeof setTimeout> | 0 = 0;
+  #toldOverlap = false;
   /** The navigator's sliders, which load when the chart first has a navigator. */
   #navigator: NavigatorControls | undefined;
   /** The chart's place in its alignment group, while its options name one. */
@@ -3617,6 +3618,29 @@ export class MountedChart implements Chart, ExportsScene {
     this.#description.textContent = chartDescription(model);
     // The caption says what the description says, drawn again where it changed.
     if (model.recountCaption()) this.#invalidate(false);
+    if (model.overlapped) this.#tellOverlap(model.overlapped);
+  }
+
+  /**
+   * Says once that bars are drawn over each other, by the check that loads
+   * after the first frame (where it does not load, the chart has said so).
+   * Apart from `#describe`, whose waiting timer would hold what this closes
+   * over: the marks and options an update replaced.
+   */
+  #tellOverlap(over: NonNullable<ChartModel["overlapped"]>): void {
+    if (this.#toldOverlap) return;
+    const { marks } = this.#model.config;
+    // Read now: its rows may be gone by then.
+    const place = over.mark.table!.value(over.mark.itemPosition as never, over.row);
+    importChecks().then(
+      ({ overlapInfo }) => {
+        // Marks an update brought meanwhile are told of with their own description.
+        if (this.#toldOverlap || this.#model.config.marks !== marks) return;
+        this.#toldOverlap = true;
+        this.#report(new ChartError(overlapInfo(over, marks.indexOf(over.mark), place)));
+      },
+      () => {},
+    );
   }
 }
 

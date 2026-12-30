@@ -17,6 +17,7 @@ import { type AxisInspection, type ChartConfig, ChartModel } from "../../src/mod
 import { staticCompilers } from "../../src/render/compilers.ts";
 import type { AreaGeometry, LabelsGeometry, Scene } from "../../src/scene/scene.ts";
 import { loadSpec } from "../../src/spec/load.ts";
+import type { InspectionMode, Snap } from "../../src/spec/spec.ts";
 import { xScale, yScale } from "../helpers/scales.ts";
 
 function build(config: ChartConfig, width = 600) {
@@ -95,42 +96,67 @@ describe("stack support", () => {
     ]);
   });
 
-  it("judges each row of a layer at one x on its own", () => {
-    // a has two rows at t 1: the second is left out, or starts a new run.
-    const rows = () =>
-      table({
-        t: [0, 1, 1, 2, 0, 1, 2],
-        v: [1, 1, 1, 1, 10, 10, 10],
-        q: [1, 1, 0, 1, 1, 1, 1],
-        run: ["x", "x", "y", "y", "x", "x", "x"],
-        s: [..."aaaabbb"],
-      });
-    const spansOf = (continuity: Record<string, unknown>) => {
+  it("goes on past a row left out beside one drawn at its x", () => {
+    // Of a's two rows at t 1, the second is left out, first by `defined`, then by `where`.
+    const rows = table({
+      t: [0, 1, 1, 2, 0, 1, 2],
+      v: [1, 1, 5, 1, 10, 10, 10],
+      s: [..."aaaabbb"],
+    });
+    const kept = col("v").ne(5);
+    for (const left of [{ continuity: { defined: kept } }, { where: kept }]) {
       const { model, scene } = build({
-        marks: [area(rows(), { x: "t", y: "v", series: "s", continuity, stack: true })],
+        marks: [area(rows, { x: "t", y: "v", series: "s", stack: true, ...left })],
       });
-      return areasOf(scene).map((g) => spans(model, g));
-    };
-    expect(spansOf({ defined: col("q").gt(0.5) })).toEqual([
-      [
-        [0, 1],
-        [2, 2],
-      ],
-      [
-        [0, 1],
-        [2, 2],
-      ],
+      expect(areasOf(scene).map((g) => spans(model, g))).toEqual([[[0, 2]], [[0, 2]]]);
+      expect(yScale(model)!.domain[1]).toBeLessThan(15);
+    }
+  });
+
+  it.each([undefined, "region"])("reads a layer's rows at one x as their sum (facet %s)", (by) => {
+    const sales = table({
+      n: [1, 1, 1, 2, 2],
+      r: ["EU", "EU", "US", "EU", "US"],
+      v: [1200, 800, 2200, 1800, 2800],
+      region: ["one", "one", "one", "one", "one"],
+    });
+    const { model, scene } = build({
+      ...(by && { facet: facet(by) }),
+      marks: [area(sales, { x: "n", y: "v", series: "r", stack: true })],
+    });
+    const { plot } = scene.panels[0]!;
+    const found = model.inspect(plot.x + 1, plot.y + 5) as AxisInspection;
+    expect(found.points.map(({ label, value }) => [label, value])).toEqual([
+      ["EU", 2000],
+      ["US", 2200],
     ]);
-    expect(spansOf({ breakBy: { field: "run" } })).toEqual([
-      [
-        [0, 1],
-        [1, 2],
-      ],
-      [
-        [0, 1],
-        [1, 2],
-      ],
-    ]);
+    // Each point is marked at its layer's top.
+    const y = yScale(model)!;
+    expect(found.points.map(({ py }) => Math.round(y.invert(py)))).toEqual([2000, 4200]);
+  });
+
+  it("reads the sum of a series' bars at one place in a stack, and each alone where pointed at", () => {
+    // By a category in no order, and by a number in order.
+    const sales = table({ g: [..."BAAA"], n: [0, 1, 1, 1], r: [..."xxyx"], v: [9, 1, 8, 3] });
+    for (const [x, at, snaps] of [
+      ["g", 1, ["shared", "each"]],
+      ["n", 1, ["shared", "each", "previous", "next"]],
+    ] as const)
+      for (const [stack, texts] of [
+        [true, ["4", "8"]],
+        ["fill", ["33.3% share (4 raw)", "66.7% share (8 raw)"]],
+      ] as const) {
+        const { model, scene } = build({ marks: [bar(sales, { x, y: "v", series: "r", stack })] });
+        const { plot } = scene.panels[0]!;
+        const [px, py] = [xScale(model)!.map(at), plot.y + plot.height - 2];
+        const read = (mode: InspectionMode, snap?: Snap) =>
+          (model.inspect(px, py, mode, undefined, snap) as AxisInspection).points;
+        for (const snap of snaps)
+          expect(read("nearest-x", snap).map(({ text }) => text)).toEqual(texts);
+        // Along the values, and under the pointer, a bar is itself.
+        expect([1, 3, 9]).toContain(read("nearest-y")[0]!.value);
+        expect(read("nearest")[0]!.value).toBe(1);
+      }
   });
 
   it("is not inspected, labeled, or in the domain where it has no support", () => {

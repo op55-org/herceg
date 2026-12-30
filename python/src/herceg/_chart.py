@@ -3617,16 +3617,14 @@ class Chart:
         series: str | Literal[False] | None,
         color: str | None,
         encode: dict[str, Any] | None,
-        paint: str | None,
-        paint_name: str,
         mark: str,
     ) -> str | None:
         """The column splitting a line's, area's, or bar's rows into series, as
         the engine finds it (see ``series_of``): ``series``, or without it the
         category column ``color`` (or ``encode``'s color channel) names, so
-        that ``color="region"`` draws a series per region; none with
-        ``series=False`` or where the mark's own paint (a line's ``stroke``,
-        an area's or bar's ``fill``) overrides the color."""
+        that ``color="region"`` draws a series per region, also where a
+        ``stroke`` or ``fill`` paints them all alike; none with
+        ``series=False``."""
         if series is False:
             return None
         if series is not None:
@@ -3636,7 +3634,7 @@ class Chart:
                 )
             self._require(table, series, ("category",), f"{mark} series")
             return series
-        return series_of(color, encode, paint, paint_name, lambda field: self._kind(table, field))
+        return series_of(color, encode, lambda field: self._kind(table, field))
 
     def _color_series(
         self,

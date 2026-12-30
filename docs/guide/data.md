@@ -295,6 +295,9 @@ it reads its rows, and the chart says so from those same counts:
 - the chart's [description](accessibility.md#what-every-chart-has) ends
   with them ("Not drawn: 1 row missing region."), and its count, range,
   and last value are of what the marks drew;
+- the same report counts [bars drawn over each
+  other](marks.md#several-rows-for-one-bar) at one place, which are drawn:
+  "Drawn over others at one place: 3 rows.";
 - `omissionCaption: true` writes the same sentences under the plot, but for
   the one of a legend left out;
 - exports return them with `report: true` (see
@@ -400,6 +403,7 @@ way when they would erase an item.
 | `cycle` | A Sankey flow that would close a cycle, with the rows it sums (`sourceRows`) | flow |
 | `overflow` | A total too large to represent: a flow's or slice's, with the rows it sums; or the rows summed into a network's link, a heatmap cell or radar point (`reduce: "sum"`), or a histogram bin by their weights (all of a histogram's binned rows where it measures shares of such a total) | flow, slice, row, or observation |
 | `limit` | Past what the mark draws at all: spokes past what a radar draws (more than 100, or fewer than 3); a map point beyond the projection's latitudes (Mercator's 85°, or past a pole) | spoke, or row |
+| `overlapping` | Nothing: a bar drawn over another of its series at the same place, on the same side of zero. The count is of the rows past the first there | row, or observation |
 
 An **observation** is one value field of a row that draws others, as a
 line of `y: ["api", "web"]` leaves out a missing `web` while drawing `api`.

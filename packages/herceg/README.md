@@ -36,7 +36,10 @@ number and time fields, `series` category fields.
 ## More examples
 
 ```ts
-import { bar, col, createChart, heatmap, line, point, rowSelection, selectionStore } from "herceg";
+import {
+  bar, col, createChart, groupRows, heatmap, line, lineage, mean, point,
+  rowSelection, rowView, selectionStore,
+} from "herceg";
 
 bar(sales, { x: "region", y: ["q1", "q2"] }); // grouped bars
 point(cars, { x: "weight", y: "mpg", color: "origin", size: "power" });
@@ -65,12 +68,13 @@ createChart(d, {
   theme: { style: { brush: { fill: "#4c78a8", fillOpacity: 0.2 } } },
 });
 
-// Brushing one chart highlights the same rows in another.
+// Brushing one chart highlights the same rows in another, here one bar per origin.
 const focus = selectionStore(cars);
 createChart(a, { marks: [point(cars, { x: "weight", y: "mpg" })], interaction: { brush: "xy" },
   rowSelection: rowSelection({ store: focus, channel: "focus" }) });
-createChart(b, { marks: [bar(cars, { x: "origin", y: "mpg" })],
-  rowSelection: rowSelection({ store: focus, channel: "focus" }) });
+const origins = groupRows(rowView(cars), { by: ["origin"], ops: { mpg: mean("mpg") } });
+createChart(b, { marks: [bar(origins.table, { x: "origin", y: "mpg" })],
+  rowSelection: rowSelection({ store: focus, channel: "focus", lineage }) });
 ```
 
 ```ts

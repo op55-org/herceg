@@ -47,6 +47,8 @@ export const MESSAGE_PLACES = {
   readAllKeys: "",
   notDrawn: "list",
   notDrawnOf: "name list",
+  overlapping: "list",
+  overlappingOf: "name list",
   omitted: "things reason",
   inPanel: "things panel",
   rows: "count",

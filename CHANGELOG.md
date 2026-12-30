@@ -108,7 +108,9 @@ as a portable JSON spec. Custom drawing code stays in the application.
   or left out of the description.
   Check [what a chart leaves out](docs/guide/data.md#what-charts-leave-out)
   before drawing (`omissions`, Python `Chart.omissions()`), in a mounted
-  chart, in a caption, or in an export report.
+  chart, in a caption, or in an export report. [Several rows for one
+  bar](docs/guide/marks.md#several-rows-for-one-bar) are counted too, and
+  told of once in the console.
 - **Large data.** [Level of detail](docs/guide/large-data.md), Canvas for
   dense marks, and WebGL for scatters, bubbles, and maps of more than 10,000
   points, large networks, and 3D. From 200,000 points, a chart starts

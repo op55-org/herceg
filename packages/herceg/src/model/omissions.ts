@@ -43,6 +43,9 @@ import { plainFacts, scannedFacts } from "./plain-facts.ts";
  *   a radar's point, or a histogram's bin.
  * - `limit`: past what the mark draws at all (a radar of more than 100
  *   spokes, or fewer than 3; a map point beyond its projection's latitudes).
+ * - `overlapping`: drawn, but over another of its series at the very place it
+ *   stands, on the same side of zero (several rows for one bar): the rows
+ *   past the first there.
  */
 export type OmissionReason =
   | "missing-category"
@@ -53,7 +56,8 @@ export type OmissionReason =
   | "replaced"
   | "cycle"
   | "overflow"
-  | "limit";
+  | "limit"
+  | "overlapping";
 
 /**
  * What an omission counts: table rows; observations (one value field of a
@@ -62,13 +66,13 @@ export type OmissionReason =
  */
 export type OmissionUnit = "row" | "observation" | "flow" | "slice" | "spoke";
 
-/** Observations a mark left out for one reason. */
+/** Observations a mark left out for one reason, or drew over each other. */
 export type Omission = Readonly<{
   reason: OmissionReason;
   unit: OmissionUnit;
   /** How many, at least 1. */
   count: number;
-  /** The field whose value is missing or unusable (as the table names it), where one is. */
+  /** The field whose value is missing or unusable (as the table names it), where one is; of rows overlapping, the one that places them. */
   field?: string;
   /** For flows and slices: the rows they were summed from. */
   sourceRows?: number;
@@ -140,6 +144,7 @@ const REASONS: readonly OmissionReason[] = [
   "cycle",
   "overflow",
   "limit",
+  "overlapping",
 ];
 
 /** Counts a mark's omissions as it reads its rows: one entry per reason, unit, field, and panel. */
@@ -406,6 +411,9 @@ function reasonOf(
       return say("cycle", "closing a cycle");
     case "overflow":
       return say("overflow", "adding up to a total too large to represent");
+    // Drawn: said in a sentence of its own.
+    case "overlapping":
+      return "";
     case "limit":
       // A map point's latitude past its projection's, or a radar's spokes.
       return name === undefined
@@ -416,8 +424,9 @@ function reasonOf(
 
 /**
  * The sentences saying what `marks` left out ("Not drawn: 1 row missing
- * region."): one per mark that left anything out, each named by `name`
- * where more than one mark did; fields written by `label`. `binned` says
+ * region.") or drew over each other ("Drawn over others at one place: 3
+ * rows."): one per mark that did either, each named by `name` where more
+ * than one mark did; fields written by `label`. `binned` says
  * which marks place bins given along an axis (histograms').
  */
 export function omissionSentences(
@@ -427,21 +436,38 @@ export function omissionSentences(
   binned: (mark: string | number) => boolean,
   say: Say,
 ): string[] {
-  const leaving = marks.filter(({ omissions }) => omissions.length > 0);
-  return leaving.map(({ mark, omissions }) => {
-    const list = omissions
-      .map((omission) => {
-        const { count, unit, sourceRows, panel } = omission;
-        const reason = reasonOf(omission, (field) => label(mark, field), binned(mark), say);
-        const things = `${say("omitted", "{things} {reason}", { things: counted(count, unit, say), reason })}${sourceRows ? ` (${counted(sourceRows, "row", say)})` : ""}`;
-        return panel === undefined
-          ? things
-          : say("inPanel", "{things} in {panel}", { things, panel });
-      })
-      .join("; ");
-    return leaving.length > 1
-      ? say("notDrawnOf", "Not drawn ({name}): {list}.", { name: name(mark), list })
-      : say("notDrawn", "Not drawn: {list}.", { list });
+  // What was left out, then what was drawn over others.
+  return [false, true].flatMap((over) => {
+    const saying = marks
+      .map(({ mark, omissions }) => ({
+        mark,
+        omissions: omissions.filter(({ reason }) => (reason === "overlapping") === over),
+      }))
+      .filter(({ omissions }) => omissions.length > 0);
+    return saying.map(({ mark, omissions }) => {
+      const list = omissions
+        .map((omission) => {
+          const { count, unit, sourceRows, panel } = omission;
+          let things = counted(count, unit, say);
+          if (!over) {
+            const reason = reasonOf(omission, (field) => label(mark, field), binned(mark), say);
+            things = `${say("omitted", "{things} {reason}", { things, reason })}${sourceRows ? ` (${counted(sourceRows, "row", say)})` : ""}`;
+          }
+          return panel === undefined
+            ? things
+            : say("inPanel", "{things} in {panel}", { things, panel });
+        })
+        .join("; ");
+      if (saying.length > 1) {
+        const named = { name: name(mark), list };
+        return over
+          ? say("overlappingOf", "Drawn over others at one place ({name}): {list}.", named)
+          : say("notDrawnOf", "Not drawn ({name}): {list}.", named);
+      }
+      return over
+        ? say("overlapping", "Drawn over others at one place: {list}.", { list })
+        : say("notDrawn", "Not drawn: {list}.", { list });
+    });
   });
 }
 

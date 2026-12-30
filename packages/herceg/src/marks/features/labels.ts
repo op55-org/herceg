@@ -100,7 +100,6 @@ export class Drawings {
     // Layers curve together where the value axis is not log (marks/area.ts);
     // continuity cuts a stack with breaks between its entries.
     const curved = layered && spec.curve === "monotone" && across.type !== "log";
-    const cut = !!spec.stack && spec.continuity !== undefined;
     const anchors = new Map<string, Anchor | undefined>();
     for (const { key, at, edge } of this.#wanted) {
       // A band's lower edge; every series' upper one.
@@ -111,10 +110,7 @@ export class Drawings {
       const path = area ? area[edge]! : (geometry as LineGeometry).path;
       const { curve } = spec;
       const drawnEdge: DrawnEdge = { along, traced: traced[edge], series, values, path, curve };
-      anchors.set(
-        key,
-        anchorOf({ ...drawnEdge, other, shift, seams, zeros, curved, cut }, frame, at),
-      );
+      anchors.set(key, anchorOf({ ...drawnEdge, other, shift, seams, zeros, curved }, frame, at));
     }
     drawn.set(series.key, { series, frame, anchors });
   }

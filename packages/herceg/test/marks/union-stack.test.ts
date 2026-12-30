@@ -43,58 +43,63 @@ function reference(
   const bottoms: number[][] = shown.map(() => []);
   const rowTops = new Map<number, number>();
   const rowBases = new Map<number, number>();
+  const rowSums = new Map<number, number>();
+  const drawn = (row: number) => !continuity || continuity.drawn(row);
+  // The rows of `list` at one x add up: those drawn with a value.
+  const adds = (row: number) => drawn(row) && Number.isFinite(y[row]!);
+  const sum = (list: number[]) =>
+    list.some(adds) ? list.filter(adds).reduce((total, row) => total + y[row]!, 0) : Number.NaN;
   for (const at of xs) {
     const here = rows.map((list) => list.filter((row) => x[row] === at));
-    const occurrences = Math.max(...here.map((list) => list.length));
     // Every layer has support here: a row it draws, or a run across; and
     // whether a layer's run ends here and another starts later.
     let supported = true;
     let ends = false;
-    rows.forEach((list, l) => {
-      const before = list.filter((row) => x[row]! < at).at(-1);
-      const after = list.find((row) => x[row]! > at);
+    const values = rows.map((list, l) => {
       const own = here[l]!;
+      // The positions either side: their rows, and the drawn one nearest.
+      const xa = x[list.filter((row) => x[row]! < at).at(-1) ?? -1];
+      const xb = x[list.find((row) => x[row]! > at) ?? -1];
+      const before = list.filter((row) => x[row] === xa);
+      const after = list.filter((row) => x[row] === xb);
+      const connects = (from: number[], to: number[]) =>
+        joins(from.filter(drawn).at(-1) ?? from.at(-1)!, to.find(drawn) ?? to[0]!);
       if (own.length > 0) {
-        if (continuity && own.some((row) => !continuity.drawn(row))) supported = false;
-        if (after !== undefined && !joins(own.at(-1)!, after)) ends = true;
-      } else if (before === undefined || after === undefined) {
+        if (!own.some(drawn)) supported = false;
+        if (xb !== undefined && !connects(own, after)) ends = true;
+        return sum(own);
+      }
+      if (xa === undefined || xb === undefined) {
         if (support === "intersection") supported = false;
-      } else if (!joins(before, after)) supported = false;
+        return 0;
+      }
+      if (!connects(before, after)) supported = false;
+      if (gaps === "zero") return 0;
+      // In halves, which keep the spans of the largest values finite.
+      const t = (at / 2 - xa / 2) / (xb / 2 - xa / 2);
+      return sum(before) * (1 - t) + sum(after) * t;
     });
-    for (let j = 0; j < occurrences; j++) {
-      union.push(at);
-      // Positive values stack up from zero, negative ones down.
-      let up = 0;
-      let down = 0;
-      shown.forEach((_, l) => {
-        const own = here[l]!;
-        let value = 0;
-        if (own.length > 0) value = y[own[Math.min(j, own.length - 1)]!]!;
-        else if (gaps === "interpolate") {
-          const before = rows[l]!.filter((row) => x[row]! < at).at(-1);
-          const after = rows[l]!.find((row) => x[row]! > at);
-          if (before !== undefined && after !== undefined) {
-            // In halves, which keep the spans of the largest values finite.
-            const t = (at / 2 - x[before]! / 2) / (x[after]! / 2 - x[before]! / 2);
-            value = y[before]! * (1 - t) + y[after]! * t;
-          }
-        }
-        if (!supported) value = Number.NaN;
-        const negative = value < 0;
-        const base = !supported ? Number.NaN : negative ? down : up;
-        let top = Number.NaN;
-        if (Number.isFinite(value)) {
-          if (negative) top = down += value;
-          else top = up += value;
-        }
-        tops[l]!.push(top);
-        bottoms[l]!.push(base);
-        if (j < own.length) {
-          rowTops.set(own[j]!, top);
-          rowBases.set(own[j]!, base);
-        }
-      });
-    }
+    union.push(at);
+    // Positive values stack up from zero, negative ones down.
+    let up = 0;
+    let down = 0;
+    values.forEach((given, l) => {
+      const value = supported ? given : Number.NaN;
+      const negative = value < 0;
+      const base = !supported ? Number.NaN : negative ? down : up;
+      let top = Number.NaN;
+      if (Number.isFinite(value)) {
+        if (negative) top = down += value;
+        else top = up += value;
+      }
+      tops[l]!.push(top);
+      bottoms[l]!.push(base);
+      for (const row of here[l]!) {
+        rowTops.set(row, adds(row) ? top : Number.NaN);
+        rowBases.set(row, base);
+        if (adds(row)) rowSums.set(row, given);
+      }
+    });
     if (supported && ends) {
       union.push(at);
       for (const l of shown.keys()) {
@@ -103,7 +108,7 @@ function reference(
       }
     }
   }
-  return { union, tops, bottoms, rowTops, rowBases };
+  return { union, tops, bottoms, rowTops, rowBases, rowSums };
 }
 
 /** Each category's rows, in dictionary order, as a series field splits them. */
@@ -143,6 +148,9 @@ function check<S extends Schema>(
       Array.from(rows, (row) => ends.get(row) ?? Number.NaN);
     expect(Array.from(rows, (row) => stack.tops[0]![row])).toEqual(wanted(want.rowTops));
     expect(Array.from(rows, (row) => stack.bases[0]![row])).toEqual(wanted(want.rowBases));
+    // What each row reads as: its position's sum, or its own value where it adds nothing.
+    const reads = Array.from(rows, (row) => (stack.sums[0] ?? y)[row]);
+    expect(reads).toEqual(Array.from(rows, (row) => want.rowSums.get(row) ?? y[row]));
   });
   expect(stack.tops[0]!.length).toBe(data.length);
 }
@@ -235,20 +243,32 @@ describe("union stacks", () => {
     expect(Array.from(stack.edges[1]!.top)).toEqual([1, 5, 0]);
   });
 
-  it("pair rows at one x by occurrence, a layer with fewer holding its last", () => {
+  it("add up a layer's rows at one x, missing values aside", () => {
     const { stack } = stackOf({
       t: [0, 1, 1, 2, 0, 1, 2, 1, 1, 1],
       v: [1, 2, 4, 3, 10, 10, 10, 100, Number.NaN, 300],
       s: [..."aaaabbbccc"],
     });
     const [a, b, c] = stack.edges;
-    expect(Array.from(a!.x)).toEqual([0, 1, 1, 1, 2]);
-    // a steps from 2 to 4 at x = 1 and holds 4; b holds its one row there.
-    expect(Array.from(a!.top)).toEqual([1, 2, 4, 4, 3]);
-    expect(Array.from(b!.top)).toEqual([11, 12, 14, 14, 13]);
-    // c's second row there is missing; its third has a value.
-    expect(Array.from(c!.top)).toEqual([11, 112, Number.NaN, 314, 13]);
-    expect([stack.tops[0]![1], stack.tops[0]![2], stack.tops[0]![5]]).toEqual([2, 4, 12]);
+    expect(Array.from(a!.x)).toEqual([0, 1, 2]);
+    expect(Array.from(a!.top)).toEqual([1, 6, 3]);
+    expect(Array.from(b!.top)).toEqual([11, 16, 13]);
+    expect(Array.from(c!.top)).toEqual([11, 416, 13]);
+    // Each row that adds stands at its layer's edge, and reads as the sum.
+    expect(Array.from(stack.tops[0]!.subarray(7))).toEqual([416, Number.NaN, 416]);
+    expect(Array.from(stack.sums[0]!.subarray(0, 4))).toEqual([1, 6, 6, 3]);
+  });
+
+  it("refuse in shares what a sum would hide: a negative row, a total past the largest number", () => {
+    for (const [v, problem] of [
+      [[-2, 4, 1], /negative/],
+      [[1e308, 1e308, 1], /finite numeric range/],
+    ] as const) {
+      const data = table({ t: [0, 0, 0], v: [...v], s: [..."aab"] });
+      const { x, y } = { x: data.numbers("t"), y: data.numbers("v") };
+      const stack = new UnionStack("fill");
+      expect(() => stack.update(data, x, [y], layersOf(data), rulesOf("zero"))).toThrow(problem);
+    }
   });
 
   it("stack rows whose x does not ascend in x order, leaving the series' rows alone", () => {

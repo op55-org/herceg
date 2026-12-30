@@ -73,7 +73,7 @@ export function withSeries<T extends { readonly series?: string | false | undefi
   spec: T,
   table: Table,
 ): T & { readonly series?: string } {
-  const series = seriesOf(spec, table, "fill");
+  const series = seriesOf(spec, table);
   const { series: _, ...rest } = spec;
   return (series === undefined ? rest : { ...rest, series }) as T & { readonly series?: string };
 }

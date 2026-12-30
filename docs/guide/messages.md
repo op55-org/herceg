@@ -131,6 +131,8 @@ In the description and the omission caption.
 | --- | --- |
 | `notDrawn` | Not drawn: {list}. |
 | `notDrawnOf` | Not drawn ({name}): {list}. |
+| `overlapping` | Drawn over others at one place: {list}. |
+| `overlappingOf` | Drawn over others at one place ({name}): {list}. |
 | `omitted` | {things} {reason} |
 | `inPanel` | {things} in {panel} |
 | `rows` | {count} row<br>{count} rows |

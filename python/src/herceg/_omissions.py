@@ -19,6 +19,7 @@ OmissionReason = Literal[
     "cycle",
     "overflow",
     "limit",
+    "overlapping",
 ]
 
 #: What an omission counts: rows; observations (one value column of a row that
@@ -32,7 +33,8 @@ OmittedLayer = Literal["basemap"]
 
 @dataclass(frozen=True)
 class Omission:
-    """Observations a mark left out for one reason: how many, of what unit,
+    """Observations a mark left out for one reason (or, ``"overlapping"``, drew
+    over others at one place): how many, of what unit,
     the column whose value is missing or unusable where one is, for flows
     and slices the rows they were summed from, and for a mark drawn whole in
     subplots whose scales differ, the panel that left them out."""

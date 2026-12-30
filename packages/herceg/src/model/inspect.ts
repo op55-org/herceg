@@ -3,6 +3,7 @@
 // what one scene drew; the chart model makes one per scene.
 
 import { bisect } from "../data/bisect.ts";
+import type { NumericArray } from "../data/column.ts";
 import type { Formatter } from "../format/format.ts";
 import { STILL } from "../marks/dodge.ts";
 import type { Frame, Hit, Mark, RowParts } from "../marks/mark.ts";
@@ -475,7 +476,7 @@ export class Inspector {
           position = this.#firstAt(s, at, at(position));
       }
       if (position < 0 || !keep(at(position))) continue;
-      const point = this.#point(s, position);
+      const point = this.#point(s, position, undefined, this.#sum(s, axis, position));
       if (!point) continue;
       points.push(point);
       const value = at(position);
@@ -757,15 +758,16 @@ export class Inspector {
     const points: InspectedPoint[] = [];
     for (const s of series) {
       // Series sharing the anchor's positions are read at its row: at an x
-      // several rows share, the first would hide the others. Marks pairing
-      // rows of their series say which to read.
-      const position =
-        anchor && (s === anchor || samePositions(s, anchor, axis))
-          ? anchorPosition!
-          : ((anchor && this.#ownerOf.get(s)!.mark.alongside?.(s, anchor, anchorPosition!)) ??
-            this.#positionAt(s, axis, value));
+      // several rows share, the first would hide the others.
+      const own = anchor && (s === anchor || samePositions(s, anchor, axis));
+      const position = own ? anchorPosition! : this.#positionAt(s, axis, value);
       if (position < 0) continue;
-      const point = this.#point(s, position);
+      const point = this.#point(
+        s,
+        position,
+        undefined,
+        own ? undefined : this.#sum(s, axis, position),
+      );
       if (point) points.push(point);
     }
     // An anchor placed off the axis is headed by its own place.
@@ -788,6 +790,29 @@ export class Inspector {
     const sorted = s.sorted && (axis === "x" || !!this.#ownerOf.get(s)!.mark.place);
     const at = sorted ? (k: number) => xAt(s, k) : placing(s, axis);
     return this.#firstAt(s, at, value, sorted);
+  }
+
+  /**
+   * What several rows of `s` add up to at the place of the one at
+   * `position` along `axis`, for marks whose rows do (`Mark.adds`);
+   * undefined for one row.
+   */
+  #sum(s: Series, axis: "x" | "y", position: number): number | undefined {
+    if (this.#ownerOf.get(s)!.mark.adds !== axis) return undefined;
+    const at = placing(s, axis);
+    const value = at(position);
+    const sorted = axis === "x" ? s.sorted : s.ySorted;
+    let [sum, rows, k] = [0, 0, sorted ? position : 0];
+    if (sorted) while (k > 0 && at(k - 1) === value) k--;
+    for (; k < s.length; k++) {
+      if (at(k) !== value) {
+        if (sorted) break;
+      } else if (this.drawn(s, rowOf(s, k))) {
+        sum += valueAt(s, rowOf(s, k));
+        rows++;
+      }
+    }
+    return rows > 1 ? sum : undefined;
   }
 
   /**
@@ -840,14 +865,22 @@ export class Inspector {
     return this.#formatValue;
   }
 
-  #point(s: Series, position: number, at?: readonly [number, number]): InspectedPoint | undefined {
-    const row = rowOf(s, position);
+  /** The point of `source` at `position`, drawn `at` those pixels, reading as `sum` where one is given. */
+  #point(
+    source: Series,
+    position: number,
+    at?: readonly [number, number],
+    sum?: number,
+  ): InspectedPoint | undefined {
+    const row = rowOf(source, position);
+    const values = sum === undefined ? source.values : ({ [row]: sum } as unknown as NumericArray);
+    const s = values === source.values ? source : { ...source, values };
     const value = valueAt(s, row);
     // What a scale cannot place (log axes, missing ends) is not drawn, so not reported.
-    const pixels = at ?? this.#pixels(s, row);
+    const pixels = at ?? this.#pixels(source, row);
     if (!pixels) return undefined;
     const [px, py] = pixels;
-    const owner = this.#ownerOf.get(s)!;
+    const owner = this.#ownerOf.get(source)!;
     const { mark, index } = owner;
     // Marks inspected along y (horizontal bars) measure their values on x;
     // marks of cells name and measure their points themselves.

@@ -15,6 +15,7 @@ import { heatmap } from "../../src/marks/heatmap.ts";
 import { heatmapUpdates } from "../../src/marks/heatmap-updates.ts";
 import { facet } from "../../src/model/facet.ts";
 import { renderToSVG } from "../../src/render/static.ts";
+import type { ChartError } from "../../src/spec/errors.ts";
 import { checkOmissionParity } from "../helpers/omission-parity.ts";
 import { accessibilityTree, passSecond } from "./helpers.ts";
 
@@ -48,6 +49,29 @@ const drawnTexts = (chart: Chart) =>
 beforeAll(async () => {
   heatmapUpdates(true);
   while (!heatmapUpdates()) await frame();
+});
+
+it("says once that bars are drawn over each other, and draws on", async () => {
+  const data = table({ g: category(["A", "B", "B"]), v: [1, 2, 3] });
+  const errors: ChartError[] = [];
+  const chart = mount({
+    marks: [bar(data, { x: "g", y: "v" })],
+    onError: (error) => errors.push(error),
+  });
+  await expect.poll(() => errors.length).toBe(1);
+  expect(errors[0]).toMatchObject({ code: "overlapping-rows", path: "marks[0]", fatal: false });
+  expect(errors[0]!.message).toMatch(/^marks\[0\]: bar x: 1 bar.*"B".*by: \["g"\].*mean\("v"\)/);
+  expect(described(chart)).toContain("Drawn over others at one place: 1 row.");
+  await chart.ready;
+  // A chart of its own later says it by the time this one, whose rows grew, would again.
+  data.append({ g: ["B"], v: [4] });
+  await expect.poll(() => described(chart), { timeout: 3000 }).toContain("2 rows");
+  const told: ChartError[] = [];
+  mount({ marks: [bar(data, { x: "g", y: "v" })], onError: (error) => told.push(error) });
+  // The rows it tells of may be gone before the code that says so has loaded.
+  data.dropFirst(4);
+  await expect.poll(() => told.length).toBe(1);
+  expect(errors).toHaveLength(1);
 });
 
 describe("getOmissions", () => {

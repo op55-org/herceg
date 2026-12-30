@@ -76,7 +76,6 @@ import { bindRows, type RowBindings } from "./row-bindings.ts";
 import {
   isSortedSubset,
   type LayerEdges,
-  lowerPosition,
   rangeText,
   rowOf,
   type Series,
@@ -133,7 +132,7 @@ interface AreaCommon<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   /**
    * The areas' fill: a category field (which splits the rows into an area
    * per value unless `series` says otherwise), or a color. The short form
-   * of `encode.color`; `fill` wins over it.
+   * of `encode.color`; `fill` paints every area alike in its place.
    */
   color?: CategoryField<S> | CssColor;
   /**
@@ -405,6 +404,7 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
       positions: NumericArray | undefined;
       tops: Float64Array[];
       bases: Float64Array[];
+      sums: (Float64Array | undefined)[];
       totals: Float64Array[] | undefined;
       edges: (LayerEdges | undefined)[][];
       orders: number[][];
@@ -428,7 +428,7 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
     const spec = this.spec;
     this.#stacking = stackingOf(spec.stack as AreaStack | StackSpec | undefined);
     if (typeof spec.series === "string") requireField(table, spec.series, CATEGORY, "area series");
-    const series = seriesOf(spec, table, "fill");
+    const series = seriesOf(spec, table);
     this.featured = asksFeatures(spec, FEATURES, table, series);
     this.#stack = this.#newStack();
     if (
@@ -679,7 +679,7 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
           places,
         );
         for (const s of stack) s.stackTotals = out.totals;
-        this.#place(stack, out.tops, out.bases, out.edges, columns.of);
+        this.#place(stack, out.tops, out.bases, out.sums, out.edges, columns.of);
       }
     } else if (this.#stacking.groupBy === "series") {
       // Stacks row by row (of shares, or signed) are the same within panels.
@@ -730,13 +730,15 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
 
   /**
    * Gives a series field's stacked layers their rows' tops and bases, from
-   * the arrays of the value column each reads (`columnOf`), and their
-   * edges; the bottom shown layer stands on zero.
+   * the arrays of the value column each reads (`columnOf`), what several
+   * rows at one position add up to as their values, and their edges; the
+   * bottom shown layer stands on zero.
    */
   #place(
     series: readonly Series[],
     tops: readonly Float64Array[],
     bases: readonly Float64Array[],
+    sums: readonly (Float64Array | undefined)[],
     edges: readonly (LayerEdges | undefined)[],
     columnOf: (s: Series) => number,
   ): void {
@@ -746,7 +748,7 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
       const column = columnOf(s);
       const base = first && s.edges && this.#stacking.mode === true ? undefined : bases[column];
       this.#stand(s, tops[column]!, base);
-      if (s.edges) first = false;
+      if (s.edges) [first, s.values] = [false, sums[column] ?? s.values];
     });
   }
 
@@ -958,11 +960,13 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
             this.#stacking.mode === "fill"
               ? Array.from({ length: sums }, () => new Float64Array(table.length))
               : undefined,
+          sums: [],
           edges: [],
           orders: [],
           rules,
         };
       }
+      stacks.sums = [];
       for (const top of stacks.tops) top.fill(Number.NaN);
       for (const base of stacks.bases) base.fill(Number.NaN);
       for (const totals of stacks.totals ?? []) totals.fill(Number.NaN);
@@ -974,6 +978,7 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
             const columns = this.#columnsOf(stack);
             // The arrays of the stack's value columns, in its columns' order.
             const own = [...new Set(stack.map(fieldOf))];
+            const sums = own.map((f) => stacks!.sums[f]);
             const out = UnionStack.once(
               x,
               columns.values,
@@ -981,12 +986,16 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
               rules!,
               own.map((f) => stacks!.tops[f]!),
               own.map((f) => stacks!.bases[f]!),
+              sums,
               this.#stacking.mode,
               this.#stacking.order,
               stacks!.totals?.[totalsOf(stack[0]!)],
             );
             stack.forEach((s, i) => {
               edges[series.indexOf(s)] = out[i];
+            });
+            own.forEach((f, i) => {
+              stacks!.sums[f] = sums[i];
             });
           }
           return edges;
@@ -1023,36 +1032,13 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
     panels.forEach((series, p) => {
       for (const s of series) s.stackTotals = stacks!.totals?.[totalsOf(s)];
       if (this.#unioned)
-        this.#place(series, stacks!.tops, stacks!.bases, stacks!.edges[p]!, fieldOf);
+        this.#place(series, stacks!.tops, stacks!.bases, stacks!.sums, stacks!.edges[p]!, fieldOf);
       else
         series.forEach((s, l) => {
           s.stackIndex = stacks!.orders[p]!.indexOf(l);
           this.#stand(s, stacks!.tops[l]!, stacks!.bases[l]);
         });
     });
-  }
-
-  /**
-   * Layers of a series field's stack pair their rows at one position by
-   * occurrence, in row order: beside the anchor's n-th row there, a layer
-   * is read at its own n-th. One with fewer rows there holds its last, but
-   * has no row of that occurrence to report, as where it has none at all.
-   */
-  alongside(s: Series, anchor: Series, position: number): number | undefined {
-    if (!s.edges || s.edges.x !== anchor.edges?.x) return undefined;
-    const along = this.roles.orient;
-    const sorted = (t: Series) => (along === "x" ? t.sorted : (t.ySorted ?? false));
-    const at = anchor[along][rowOf(anchor, position)]!;
-    const atOf = (t: Series, k: number) => t[along][rowOf(t, k)]!;
-    let nth = 0;
-    if (sorted(anchor)) nth = position - lowerPosition(anchor, at, along);
-    else for (let k = 0; k < position; k++) if (atOf(anchor, k) === at) nth++;
-    if (sorted(s)) {
-      const k = lowerPosition(s, at, along) + nth;
-      return k < s.length && atOf(s, k) === at ? k : -1;
-    }
-    for (let k = 0; k < s.length; k++) if (atOf(s, k) === at && nth-- === 0) return k;
-    return -1;
   }
 
   geometry(series: readonly Series[], frame: Frame): Geometry[] {

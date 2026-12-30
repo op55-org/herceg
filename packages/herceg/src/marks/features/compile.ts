@@ -1751,22 +1751,8 @@ function stackEnds(
     return lo;
   };
   const from = (value: number) => search(positions.length, (e) => positions[e]! < value);
-  // Each row's own top, which its entry holds too.
-  const tops = along === "x" ? series.y : series.x;
-  // The entry of the layer's `k`th row: the entries at its position hold
-  // its rows there in turn, and a row with a top is at the next entry with
-  // one, past breaks between them.
-  const entryOf = (k: number) => {
-    const value = values[rowAt(k)]!;
-    let first = k;
-    while (first > 0 && values[rowAt(first - 1)] === value) first--;
-    let e = from(value);
-    for (let j = first; ; j++, e++) {
-      if (Number.isFinite(tops[rowAt(j)]!))
-        while (e < positions.length && Number.isNaN(top[e]!)) e++;
-      if (j === k) return e;
-    }
-  };
+  // The entry of the layer's `k`th row: the first at its position, which a break may follow.
+  const entryOf = (k: number) => from(values[rowAt(k)]!);
   return (row, way) => {
     const value = values[row]!;
     let k = search(count, (j) => values[rowAt(j)]! < value);

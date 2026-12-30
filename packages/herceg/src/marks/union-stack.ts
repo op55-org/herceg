@@ -12,7 +12,7 @@ import type { AreaStack, StackGaps, StackOrder, StackSupport } from "../spec/spe
 import type { MarkRows } from "./rows.ts";
 import type { LayerEdges } from "./series.ts";
 import { capacityFor, liveIndex, makeRoom, shrunk } from "./stack.ts";
-import { offsetLayers } from "./stack-offset.ts";
+import { offsetLayers, requireContribution } from "./stack-offset.ts";
 import { INDEXED_POINTS } from "./trace.ts";
 
 /**
@@ -39,6 +39,11 @@ export interface UnionLayers {
   tops: Float64Array[];
   bases: Float64Array[];
   totals?: Float64Array | undefined;
+  /**
+   * What each row reads as, by value column and table position, for columns
+   * some layer has several rows of at one x: their sum there, else its value.
+   */
+  sums: (Float64Array | undefined)[];
   /** Each layer's edges, aligned on the shown layers' x; undefined for hidden layers. */
   edges: (LayerEdges | undefined)[];
 }
@@ -55,6 +60,19 @@ export interface Connections {
    * series not in x order may be taken in later); true or undefined else.
    */
   readonly picks?: boolean | undefined;
+}
+
+/** A layer's run of positions it has no row at, read once for all of them: see `gapOf`. */
+interface Gap {
+  /** Where its rows after the run start, in its order. */
+  readonly next: number;
+  /** Whether the rows either side connect. */
+  readonly joined: boolean;
+  /** The positions either side, and what the layer's rows there add up to. */
+  readonly from: number;
+  readonly to: number;
+  readonly before: number;
+  readonly after: number;
 }
 
 /** What layers count as where they have no row (`gaps`), where the stack stands, and which rows connect. */
@@ -155,10 +173,9 @@ export function stackedRows(rows: MarkRows): Rows {
  * layer without a row at such an x counts as zero there, or with
  * "interpolate" as the straight line between its rows on either side
  * (zero beyond its ends); a missing value draws nothing and counts as zero
- * above, as in stacks of fields. Several rows of a layer at
- * one x pair up with the others' by occurrence: the stack has as many
- * positions at that x as the layer with the most rows there, and a layer
- * with fewer holds its last one. Layers whose x does not ascend (or is
+ * above, as in stacks of fields. Several rows of a layer at one x add up:
+ * each that has a value and is drawn stands at the layer's edges there, and
+ * reads as their sum (`sums`). Layers whose x does not ascend (or is
  * missing at some row) are stacked through their rows sorted by x.
  *
  * The stack has no support (its edges are missing in every layer) where a
@@ -229,6 +246,8 @@ export class UnionStack {
   /** Per shown layer: the value column it reads, whose rows' tops and bases it writes. */
   #columns: number[] = [];
   #rowTotals: Float64Array | undefined;
+  /** What each row reads as (see `UnionLayers.sums`), as `#rowTops` is laid out. */
+  #rowSums: (Float64Array | undefined)[] = [];
   #rowStart = 0;
 
   /** Merge scratch, per shown layer. */
@@ -312,9 +331,10 @@ export class UnionStack {
     return bytes;
   }
 
-  /** The buffers of rows' edges: their tops, then their bases, then a filled stack's totals. */
+  /** The buffers of rows' edges: their tops, their bases, a filled stack's totals, and columns' sums. */
   get #rowBuffers(): Float64Array[] {
-    return [...this.#rowTops, ...this.#rowBases, ...(this.#rowTotals ? [this.#rowTotals] : [])];
+    const some = [this.#rowTotals, ...this.#rowSums].filter((buffer) => buffer !== undefined);
+    return [...this.#rowTops, ...this.#rowBases, ...some];
   }
 
   /** Lets go of every buffer; the next update stacks every row again. */
@@ -326,6 +346,7 @@ export class UnionStack {
     this.#rowTops = [];
     this.#rowBases = [];
     this.#rowTotals = undefined;
+    this.#rowSums = [];
     this.#topIndexes = undefined;
     this.#bottomIndexes = undefined;
     this.#length = 0;
@@ -359,6 +380,7 @@ export class UnionStack {
       this.#rowBases = Array.from({ length: columns }, () => new Float64Array(capacity));
       this.#rowTotals = this.#mode === "fill" ? new Float64Array(capacity) : undefined;
     }
+    this.#rowSums = [];
     for (const buffer of this.#rowBuffers) buffer.fill(Number.NaN, 0, length);
     this.#rowStart = 0;
     this.#stackAll(x, y, orders, reuse);
@@ -368,8 +390,9 @@ export class UnionStack {
   /**
    * `layers` stacked from scratch, for facet panels, whose rows do not
    * stream as a group's do: their rows' tops and bases are written into
-   * `tops` and `bases` (by value column and table position), which panels
-   * of disjoint rows share, and nothing is kept for a next update.
+   * `tops`, `bases`, and where some add up `sums` (by value column and table
+   * position), which panels of disjoint rows share, and nothing is kept for
+   * a next update.
    */
   static once(
     x: NumericArray,
@@ -378,6 +401,7 @@ export class UnionStack {
     rules: StackRules,
     tops: Float64Array[],
     bases: Float64Array[],
+    sums: (Float64Array | undefined)[],
     mode: AreaStack = true,
     order: StackOrder = "input",
     totals?: Float64Array,
@@ -386,6 +410,7 @@ export class UnionStack {
     stack.#rules = rules;
     stack.#rowTops = tops;
     stack.#rowBases = bases;
+    stack.#rowSums = sums;
     stack.#rowTotals = totals;
     const visible = layers.filter((layer) => layer.shown);
     const shown = visible.map(({ rows }) => rows);
@@ -410,7 +435,7 @@ export class UnionStack {
     reuse = false,
   ) {
     this.#shown = orders.length;
-    // The stack has at least as many positions as its longest layer has rows.
+    // Room for a position per row of its longest layer; more is made as they are found.
     const longest = Math.max(0, ...orders.map((order) => order.length));
     const buffers = Math.max(
       1,
@@ -461,14 +486,25 @@ export class UnionStack {
       // its last row before.
       const last = this.#last[l]!;
       const before = last < changed ? lowerBound(rows, last - offset) : first - 1;
+      const positionOf = (k: number) => x[rows[k]!]!;
       let previous = -Infinity;
       for (let k = continuity?.picks === false ? 0 : before; k < rows.length; k++) {
         const value = x[rows[k]!]!;
         if (!(value >= previous && Number.isFinite(value))) return false;
         previous = value;
       }
-      if (first < rows.length) from = Math.min(from, x[rows[back ? before : first]!]!);
-      if (this.#first[l]! < offset) until = Math.max(until, x[rows[0]!]!);
+      if (first < rows.length) {
+        let k = back ? before : first;
+        // A row added to its layer's last position changes what leads there too.
+        if (back && positionOf(k) === positionOf(first))
+          k = Math.max(0, rowBound(x, rows, positionOf(k), false) - 1);
+        from = Math.min(from, positionOf(k));
+      }
+      if (this.#first[l]! < offset) {
+        // As does one dropped from its first, what leads from there.
+        const k = back ? rowBound(x, rows, positionOf(0), true) : 0;
+        until = Math.max(until, positionOf(Math.min(k, rows.length - 1)));
+      }
     }
     if (until >= from) return false;
     this.#followRows(offset - this.#offset, changed - offset, table.length);
@@ -485,6 +521,7 @@ export class UnionStack {
   #followRows(dropped: number, kept: number, length: number) {
     this.#rowStart += dropped;
     const columns = this.#rowTops.length;
+    const totals = Number(this.#rowTotals !== undefined);
     const buffers = this.#rowBuffers;
     const room =
       shrunk(buffers, this.#rowStart, kept, length - kept) ??
@@ -492,7 +529,9 @@ export class UnionStack {
     if (room) {
       this.#rowTops = room.slice(0, columns);
       this.#rowBases = room.slice(columns, 2 * columns);
-      this.#rowTotals = room[2 * columns];
+      if (totals) this.#rowTotals = room[2 * columns];
+      let next = 2 * columns + totals;
+      this.#rowSums = this.#rowSums.map((sums) => sums && room[next++]!);
       this.#rowStart = 0;
     }
     for (const buffer of room ?? buffers)
@@ -624,6 +663,11 @@ export class UnionStack {
     // them bases, which are taken away again.
     const unsupported: number[] = [];
     let written = 0;
+    // Whether rows add up at some x, so that what each reads as is kept.
+    let summed = this.#rowSums.length > 0;
+    // The gap each layer is in, or was last in.
+    const inGaps: Gap[] = [];
+    const location = `area stack ${JSON.stringify(this.#mode)}`;
     for (;;) {
       // The next x, and how many rows each layer has there.
       let at = Number.POSITIVE_INFINITY;
@@ -631,7 +675,6 @@ export class UnionStack {
         if (cursor[l]! < stop[l]!) at = Math.min(at, x[orders[l]![cursor[l]!]!]!);
       }
       if (at === Number.POSITIVE_INFINITY) break;
-      let occurrences = 0;
       // Whether layers without rows here leave support, and whether a layer's run ends here and goes on later.
       let supported = true;
       let ends = false;
@@ -639,87 +682,82 @@ export class UnionStack {
         const order = orders[l]!;
         const first = cursor[l]!;
         let k = first;
-        while (k < stop[l]! && x[order[k]!] === at) k++;
+        // Whether it draws any of them.
+        let some = false;
+        for (; k < stop[l]! && x[order[k]!] === at; k++)
+          some ||= !continuity || continuity.drawn(order[k]!);
         count[l] = k - first;
-        occurrences = Math.max(occurrences, count[l]!);
         if (k > first) {
-          const next = order[k];
-          if (
-            continuity &&
-            next !== undefined &&
-            !continuity.joins(order[k - 1]!, at, next, x[next]!)
-          )
-            ends = true;
+          if (!some) supported = false;
+          if (continuity && k < order.length && !joined(x, order, k, continuity)) ends = true;
         } else if (first === 0 || first === order.length) {
           if (support === "intersection") supported = false;
-        } else if (continuity) {
-          const [a, b] = [order[first - 1]!, order[first]!];
-          if (!continuity.joins(a, x[a]!, b, x[b]!)) supported = false;
+        } else if (continuity || interpolate) {
+          if (inGaps[l]?.next !== first)
+            inGaps[l] = gapOf(x, single ? y0! : y[l]!, order, first, continuity);
+          if (!inGaps[l]!.joined) supported = false;
         }
       }
-      // An entry per occurrence, a break before one its layer's rows here do not join, and one after.
-      this.#reserve(written, 2 * occurrences + 1);
+      // An entry, and a break after it where a run ends.
+      this.#reserve(written, 2);
       const buffers = this.#buffers;
-      const xs = buffers[0]!;
-      let held = false;
-      for (let j = 0; j < occurrences; j++) {
-        // Each occurrence's rows: every layer's j-th here (a layer with fewer, its last).
-        let drawn = supported;
-        let broken = false;
-        if (continuity && supported)
-          for (let l = 0; l < layers; l++) {
-            const rows = count[l]!;
-            if (rows === 0) continue;
-            const r = cursor[l]! + Math.min(j, rows - 1);
-            const order = orders[l]!;
-            if (!continuity.drawn(order[r]!)) drawn = false;
-            else if (j > 0 && j < rows && !continuity.joins(order[r - 1]!, at, order[r]!, at))
-              broken = true;
-          }
-        if (broken && held && drawn) {
-          if (shifted) unsupported.push(written);
-          this.#blank(this.#start + this.#length + written++, at, layers);
+      if (!supported && shifted) unsupported.push(written);
+      const w = written++;
+      const p = this.#start + this.#length + w;
+      buffers[0]![p] = at;
+      // Positive values stack up from zero and negative ones down; a
+      // missing value stands at the positive total.
+      let up = 0;
+      let down = 0;
+      for (let l = 0; l < layers; l++) {
+        const order = orders[l]!;
+        const first = cursor[l]!;
+        const rows = count[l]!;
+        const values = single ? y0! : y[l]!;
+        let value = 0;
+        if (rows === 1) value = values[order[first]!]!;
+        else if (rows > 1) value = sumAt(x, values, order, first, continuity);
+        else if (interpolate && supported && first > 0 && first < order.length)
+          value = between(inGaps[l]!, at);
+        const below = !shifted && value < 0;
+        const base = supported ? (below ? down : up) : Number.NaN;
+        let top = Number.NaN;
+        if (supported && Number.isFinite(value)) {
+          if (shifted) top = value;
+          else if (below) top = down += value;
+          else top = up += value;
         }
-        held = drawn;
-        if (!drawn && shifted) unsupported.push(written);
-        const w = written++;
-        const p = this.#start + this.#length + w;
-        xs[p] = at;
-        // Positive values stack up from zero and negative ones down; a
-        // missing value stands at the positive total.
-        let up = 0;
-        let down = 0;
-        for (let l = 0; l < layers; l++) {
-          const order = orders[l]!;
-          const rows = count[l]!;
-          let row = -1;
-          let value = 0;
-          if (rows > 0) {
-            // A layer with fewer rows here holds its last.
-            row = order[cursor[l]! + Math.min(j, rows - 1)]!;
-            value = single ? y0![row]! : y[l]![row]!;
-          } else if (interpolate && drawn) {
-            value = between(x, y[l]!, order, cursor[l]!, at);
-          }
-          const below = !shifted && value < 0;
-          const base = drawn ? (below ? down : up) : Number.NaN;
-          let top = Number.NaN;
-          if (drawn && Number.isFinite(value)) {
-            if (shifted) top = value;
-            else if (below) top = down += value;
-            else top = up += value;
-          }
-          buffers[1 + l]![p] = top;
-          if (shifted) buffers[1 + layers + l]![p] = 0;
-          else if (l > 0) buffers[layers + l]![p] = base;
-          if (j < rows) {
-            // Shifted stacks read their rows' edges from this entry once offsets are made.
-            (single ? tops0! : rowTops[l]!)[rowStart + row] = shifted ? w : top;
-            (single ? bases0! : rowBases[l]!)[rowStart + row] = base;
+        buffers[1 + l]![p] = top;
+        if (shifted) buffers[1 + layers + l]![p] = 0;
+        else if (l > 0) buffers[layers + l]![p] = base;
+        // Shifted stacks read their rows' edges from this entry once offsets are made.
+        const edge = shifted ? w : top;
+        const tops = single ? tops0! : rowTops[l]!;
+        const bases = single ? bases0! : rowBases[l]!;
+        if (rows === 1) {
+          const row = rowStart + order[first]!;
+          tops[row] = edge;
+          bases[row] = base;
+          const sums = summed && this.#rowSums[this.#columns[l]!];
+          if (sums) sums[row] = value;
+        } else if (rows > 1) {
+          // Those that add up to the layer's edge stand at it.
+          this.#rowSums[this.#columns[l]!] ??= this.#summing(values);
+          const sums = this.#rowSums[this.#columns[l]!]!;
+          summed = true;
+          for (let k = first; k < first + rows; k++) {
+            const row = order[k]!;
+            const adds = Number.isFinite(values[row]!) && continuity?.drawn(row) !== false;
+            // Shares and streams take no negative row, whatever the others add to it.
+            if (shifted && adds)
+              requireContribution(values[row]!, `${location} layer ${l} row ${row}`);
+            tops[rowStart + row] = adds ? edge : Number.NaN;
+            bases[rowStart + row] = base;
+            sums[rowStart + row] = adds ? value : values[row]!;
           }
         }
       }
-      if (held && ends) {
+      if (supported && ends) {
         if (shifted) unsupported.push(written);
         this.#blank(this.#start + this.#length + written++, at, layers);
       }
@@ -758,6 +796,13 @@ export class UnionStack {
     return written;
   }
 
+  /** A column's values as its rows read, for those that add up to be written over. */
+  #summing(values: NumericArray): Float64Array {
+    const sums = new Float64Array(this.#rowTops[0]!.length);
+    sums.set(values.subarray(0, sums.length - this.#rowStart), this.#rowStart);
+    return sums;
+  }
+
   /** Writes a break at `p`: an entry at x `at` with missing edges in every layer. */
   #blank(p: number, at: number, layers: number) {
     const buffers = this.#buffers;
@@ -782,6 +827,7 @@ export class UnionStack {
       tops: this.#rowTops.map(rows),
       bases: this.#rowBases.map(rows),
       totals: this.#rowTotals && rows(this.#rowTotals),
+      sums: this.#rowSums.map((sums) => sums && rows(sums)),
       edges: this.#edges(layers, true),
     };
   }
@@ -838,28 +884,81 @@ export class UnionStack {
 }
 
 /**
- * A layer's value at x `at`, where it has no row, on the straight line
- * between its last row before (`order[next - 1]`) and its first after
- * (`order[next]`); zero beyond its first and last rows. A missing value
- * at either end leaves it missing.
+ * What the rows of a layer at one x, from `order[k]` on, add up to: those
+ * that are drawn and have a value; missing with none.
  */
-function between(
+function sumAt(
+  x: NumericArray,
+  y: NumericArray,
+  order: Uint32Array,
+  k: number,
+  continuity: Connections | undefined,
+): number {
+  const at = x[order[k]!]!;
+  let sum = Number.NaN;
+  for (; k < order.length && x[order[k]!] === at; k++) {
+    const value = y[order[k]!]!;
+    if (Number.isFinite(value) && continuity?.drawn(order[k]!) !== false)
+      sum = Number.isNaN(sum) ? value : sum + value;
+  }
+  if (Math.abs(sum) === Number.POSITIVE_INFINITY)
+    throw new RangeError("area stack: total exceeds finite numeric range; rescale the values");
+  return sum;
+}
+
+/**
+ * Whether a layer's rows at the position ending before `order[next]`
+ * connect to those at the next: the last drawn there to the first drawn
+ * here, past rows left out beside them.
+ */
+function joined(
+  x: NumericArray,
+  order: Uint32Array,
+  next: number,
+  continuity: Connections,
+): boolean {
+  const drawnFrom = (k: number, step: 1 | -1) => {
+    let j = k;
+    while (!continuity.drawn(order[j]!) && x[order[j + step]!] === x[order[k]!]) j += step;
+    return order[j]!;
+  };
+  const [a, b] = [drawnFrom(next - 1, -1), drawnFrom(next, 1)];
+  return continuity.joins(a, x[a]!, b, x[b]!);
+}
+
+/** The gap of a layer between its rows before `order[next]` and those from it on. */
+function gapOf(
   x: NumericArray,
   y: NumericArray,
   order: Uint32Array,
   next: number,
-  at: number,
-): number {
-  if (next <= 0 || next >= order.length) return 0;
-  const a = order[next - 1]!;
-  const b = order[next]!;
-  let from = at - x[a]!;
-  let span = x[b]! - x[a]!;
+  continuity: Connections | undefined,
+): Gap {
+  const [from, to] = [x[order[next - 1]!]!, x[order[next]!]!];
+  let first = next - 1;
+  while (first > 0 && x[order[first - 1]!] === from) first--;
+  return {
+    next,
+    joined: !continuity || joined(x, order, next, continuity),
+    from,
+    to,
+    before: sumAt(x, y, order, first, continuity),
+    after: sumAt(x, y, order, next, continuity),
+  };
+}
+
+/**
+ * A layer's value at x `at` in a gap, on the straight line between the
+ * positions either side. A missing value at either end leaves it missing.
+ */
+function between({ from: a, to: b, before, after }: Gap, at: number): number {
+  let from = at - a;
+  let span = b - a;
   // Halves, exactly, where the span of finite ends overflows.
-  if (span === Number.POSITIVE_INFINITY) [from, span] = [at / 2 - x[a]! / 2, x[b]! / 2 - x[a]! / 2];
+  if (span === Number.POSITIVE_INFINITY) [from, span] = [at / 2 - a / 2, b / 2 - a / 2];
   // Weighted ends rather than their difference, which large values overflow.
   const t = from / span;
-  return y[a]! * (1 - t) + y[b]! * t;
+  return before * (1 - t) + after * t;
 }
 
 /** The first position in `order` whose x is at least `value` (past it, with `after`). */

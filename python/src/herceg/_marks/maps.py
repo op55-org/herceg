@@ -210,7 +210,7 @@ def geopoint(
     self._require(table, latitude, ("number",), "geopoint latitude")
     self._require(table, label_field, ("category",), "geopoint label_field")
     # A category color names the series, as on points along axes; series=False keeps one.
-    split = self._series_of(table, series, color, None, fill, "fill", "geopoint")
+    split = self._series_of(table, series, color, None, "geopoint")
     _check_split_color(self, table, color, fill, split, "geopoint", "map points")
     _check_size(radius, size, "geopoint")
     self._require(table, size, ("number",), "geopoint size")

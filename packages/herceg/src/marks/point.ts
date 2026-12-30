@@ -376,7 +376,7 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
     requireField(table, position.y, ANY_KIND, "point y");
     if (typeof spec.series === "string") requireField(table, spec.series, CATEGORY, "point series");
     // A category color names the series, as on lines and bars.
-    const series = seriesOf(spec as PointSpec as never, table, "fill");
+    const series = seriesOf(spec as PointSpec as never, table);
     this.#banded = {
       x: table.kind(position.x) === "category",
       y: table.kind(position.y) === "category",

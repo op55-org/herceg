@@ -735,7 +735,8 @@ describe("the observation a label is at", () => {
     // Rows at t = 1 a ten-millionth past the view's end (or before its
     // start) stand on its edge; a straight trace draws one of them, the next
     // past the domain, and a curved one all, with those past them, and the
-    // label names the last (or first) drawn in every family and along y.
+    // label names the last (or first) drawn in every family and along y. A
+    // series field's stack draws them all as one point, their sum.
     const content = [{ field: "note" }];
     const cases = [
       ["visible-end", [0, 1, 1, 1], [1, 2, 6, 9], [0, 0.9999999], "n1", "n3"],
@@ -773,14 +774,15 @@ describe("the observation a label is at", () => {
         for (const [family, mark] of Object.entries(marks)) {
           const axes = {
             [position]: { domain: [...domain], nice: false },
-            [value]: { domain: [0, 10], nice: false },
+            [value]: { domain: [0, 20], nice: false },
           };
-          const curved = family.startsWith("curved");
+          const summed = family.endsWith("series field's stack");
+          const curved = family.startsWith("curved") || summed;
           const scene = model({ ...axes, marks: [mark] } as ChartConfig).scene(estimateText);
           const named = `${at} of a ${family} along ${orient}`;
           expect(texts(scene), named).toEqual([curved ? curvedNote : note]);
-          if (curved) continue;
-          // The trace's point there is that row's: 2.
+          if (curved && !summed) continue;
+          // The trace's point there is that row's, 2, or the sum.
           const [drawn] = scene.panels[0]!.marks.filter(
             (g): g is LineGeometry | AreaGeometry => g.kind === "line" || g.kind === "area",
           );
@@ -789,21 +791,21 @@ describe("the observation a label is at", () => {
           const across = orient === "x" ? path.coords[k * 2 + 1]! : path.coords[k * 2]!;
           const scale = model({ ...axes, marks: [mark] } as ChartConfig);
           scale.scene(estimateText);
-          expect(across, named).toBeCloseTo(scale.panels()[0]![value as "x" | "y"].map(2), 3);
+          expect(across, named).toBeCloseTo(
+            scale.panels()[0]![value as "x" | "y"].map(summed ? 17 : 2),
+            3,
+          );
         }
       }
     }
   });
 
-  it("is a row the trace draws, where continuity cuts a stack between rows at one position", () => {
-    // Continuity breaks the stack between n1 and n2, both at t = 1: a stack
-    // of a series field draws a break between their entries, which stands
-    // for no row; it labels the row a stack of fields does, along x and y.
+  it("is a row the trace draws, where continuity cuts a stack of fields between rows at one position", () => {
+    // Continuity breaks the stack between n1 and n2, both at t = 1.
     const rows = table({
       t: [0, 1, 1, 1, 2],
       v: [1, 2, 4, 6, 1],
       phase: ["A", "A", "B", "B", "B"],
-      g: ["a", "a", "a", "a", "a"],
       note: ["n0", "n1", "n2", "n3", "n4"],
     });
     const cases = [
@@ -812,26 +814,24 @@ describe("the observation a label is at", () => {
     ] as const;
     for (const [at, domain, note] of cases)
       for (const orient of ["x", "y"] as const)
-        for (const reversed of [false, true])
-          for (const field of [false, true]) {
-            const [position, value] = orient === "x" ? ["x", "y"] : ["y", "x"];
-            const mark = area(rows, {
-              [position]: "t",
-              [value]: "v",
-              ...(orient === "y" && { orient: "y" }),
-              ...(field && { series: "g" }),
-              stack: true,
-              continuity: { breakBy: { field: "phase" } },
-              labels: { at, content: [{ field: "note" }] },
-            } as never);
-            const scene = model({
-              [position]: { domain: reversed ? [domain[1], domain[0]] : [...domain], nice: false },
-              [value]: { domain: [0, 10], nice: false },
-              marks: [mark],
-            } as ChartConfig).scene(estimateText);
-            const named = `${at} along ${orient}${reversed ? ", reversed" : ""}, field: ${field}`;
-            expect(texts(scene), named).toEqual([note]);
-          }
+        for (const reversed of [false, true]) {
+          const [position, value] = orient === "x" ? ["x", "y"] : ["y", "x"];
+          const mark = area(rows, {
+            [position]: "t",
+            [value]: "v",
+            ...(orient === "y" && { orient: "y" }),
+            stack: true,
+            continuity: { breakBy: { field: "phase" } },
+            labels: { at, content: [{ field: "note" }] },
+          } as never);
+          const scene = model({
+            [position]: { domain: reversed ? [domain[1], domain[0]] : [...domain], nice: false },
+            [value]: { domain: [0, 10], nice: false },
+            marks: [mark],
+          } as ChartConfig).scene(estimateText);
+          const named = `${at} along ${orient}${reversed ? ", reversed" : ""}`;
+          expect(texts(scene), named).toEqual([note]);
+        }
   });
 
   it("is none where a series drawn before draws nothing now", () => {

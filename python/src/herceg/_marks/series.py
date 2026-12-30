@@ -193,7 +193,8 @@ def line(
     column, and another ``series`` splits the rows by that, each line
     then of one color). A value has one color in every mark and panel
     drawing that column of the data (``scales={"color":
-    hg.OrdinalScale(map={...})}`` fixes them); ``stroke`` wins over it.
+    hg.OrdinalScale(map={...})}`` fixes them); ``stroke`` paints every
+    line alike in its place.
     ``encode`` gives channels by column, scale, or condition
     (``hg.Encodings``); ``style=hg.MarkStyle(by=hg.StyleMap(...))``
     styles series by value, such as an ``"Average"`` series dashed.
@@ -213,7 +214,7 @@ def line(
     _left_along_y("line", along, axis)
     channels = encodings_spec(encode, _LINE_CHANNELS, "line")
     self._check_colors(table, color, channels, "line")
-    split = self._series_of(table, series, color, channels, stroke, "stroke", "line")
+    split = self._series_of(table, series, color, channels, "line")
     values = y_spec if along == "x" else x_spec
     self._distinct_values(values, f"line {'y' if along == 'x' else 'x'}")
     label_spec = name_spec(label, "line", pairs=True)
@@ -387,7 +388,7 @@ def area(
     self._check_places(table, "area", places)
     channels = encodings_spec(encode, _AREA_CHANNELS, "area")
     self._check_colors(table, color, channels, "area")
-    split = self._series_of(table, series, color, channels, fill, "fill", "area")
+    split = self._series_of(table, series, color, channels, "area")
     along_x = y1 is not None or y2 is not None
     along_y = x1 is not None or x2 is not None
     if along_x and along_y:
@@ -645,7 +646,7 @@ def bar(
     self._check_places(table, "bar", places)
     channels = encodings_spec(encode, _BAR_CHANNELS, "bar")
     self._check_colors(table, color, channels, "bar")
-    split = self._series_of(table, series, color, channels, fill, "fill", "bar")
+    split = self._series_of(table, series, color, channels, "bar")
     if orient not in (None, "x", "y"):
         raise ChartError(f'bar orient: expected "x" or "y"; received {shown(orient)}')
     horizontal = (
@@ -1265,7 +1266,7 @@ def point(
     a category ``color`` names the series too (as ``series`` does),
     unless ``series`` names another column or is ``False``, which colors
     each point by its row; or a CSS color for every point, as a line's
-    ``color`` is (``fill`` wins over it). ``symbol`` is a shape
+    ``color`` is; ``fill`` paints every point alike in its place. ``symbol`` is a shape
     (``"circle"``, ``"square"``, ``"triangle"``, ...) or a category column
     with a shape per value: its name, or ``{"field": name}``, which a
     column named like a shape needs. ``sampling="pixel"`` draws opaque
@@ -1359,7 +1360,7 @@ def point(
     self._require(table, x, (*_NUMERIC, "category"), "point x")
     self._require(table, y, (*_NUMERIC, "category"), "point y")
     # A category color names the series, as on lines and bars; series=False keeps one.
-    split = self._series_of(table, series, color, encoded, fill, "fill", "point")
+    split = self._series_of(table, series, color, encoded, "point")
     _check_size(radius, size if isinstance(size, str) else None, "point")
     if isinstance(size, str):
         self._require(table, size, _NUMERIC, "point size")

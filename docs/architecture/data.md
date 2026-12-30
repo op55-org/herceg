@@ -218,10 +218,12 @@ any layer has, and each row also keeps its layer's top and base, so
 tooltips and the keyboard read real rows while geometry and extents read
 the edges (`Series.edges`). A layer with no row at an x counts as zero there
 or, with `gaps: "interpolate"`, the line between its neighbors. Several
-rows of a layer at one x pair with other layers' by occurrence. Layers
+rows of a layer at one x add up: each that has a value is at the layer's
+edges there and reads as the sum (`UnionLayers.sums`, 8 bytes a row, made
+once some repeat). Layers
 whose x does not ascend merge through a private order, which pickers read
 too (`LayerEdges.positionOrder`), and restack from scratch. Otherwise an
-append restacks from the first x it changes (from the layer's previous x
+append restacks from the first x it changes (from the layer's x before
 when gaps are interpolated, support is an intersection, or continuity
 applies, since those read a neighbor), drops restack up to the new first
 x, and an ordered table's merge restacks from the x before its first

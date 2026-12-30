@@ -442,6 +442,8 @@ interface Tallied {
   key: string;
   tallies: Map<ChartMark, Tally>;
   facts: Map<string, SeriesFacts>;
+  /** The first mark drawing rows over others at one place (`Mark.overlapping`): the first such row, and how many. */
+  over: { mark: Mark; row: number; count: number } | undefined;
 }
 
 /** What the omission caption read the marks left out: its sentences and counts, read `at`. */
@@ -5004,6 +5006,11 @@ export class ChartModel {
     });
   }
 
+  /** The first mark drawing rows over others at one place (see `Tallied.over`), as last counted: by the description, say. */
+  get overlapped(): Tallied["over"] {
+    return this.#tallied?.over;
+  }
+
   /**
    * What a series of the last scene (one of `series()`) represents over
    * its parts in every panel: how many rows, their extremes, and the last
@@ -5059,6 +5066,7 @@ export class ChartModel {
     const tallyOf = (mark: ChartMark) =>
       tallies.get(mark) ?? tallies.set(mark, new Tally()).get(mark)!;
     const facts = new Map<string, SeriesFacts>();
+    let over: Tallied["over"];
     // A mark drawing all its rows in several panels (one facets do not
     // split) reads them once; where those panels' scales differ, each
     // counts what it leaves out, naming itself.
@@ -5165,6 +5173,14 @@ export class ChartModel {
                 s === (s.pair ? shown.find((t) => t.pair?.value === s.pair!.value) : shown[0]),
               unique,
             );
+        const covering = counting && mark.overlapping?.(drawn, frame);
+        if (covering?.count) {
+          const { count, first } = covering;
+          const unit = reading.wide ? "observation" : "row";
+          counting!.add("overlapping", unit, count, reading.position);
+          over ??= { mark, row: first, count: 0 };
+          if (over.mark === mark) over.count += count;
+        }
         if (!merged) return;
         if (!before || own) {
           facts.set(s.key, read);
@@ -5239,7 +5255,7 @@ export class ChartModel {
             keeps,
           );
         }
-    const tallied = { key, tallies, facts };
+    const tallied = { key, tallies, facts, over };
     // Read between a write and the scene drawing it, the series are still the rows'
     // before: kept under the revision written, their counts would outlive that scene.
     if (this.drawnMarks().every((drawn) => drawn.current())) this.#tallied = tallied;

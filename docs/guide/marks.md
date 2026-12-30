@@ -347,7 +347,9 @@ points, lines' level of detail keeps fewer.
   (`gaps: "zero"`, right for counts a query leaves out) or, with
   `gaps: "interpolate"`, the line between its neighbors (right for series
   sampled at different times). Interpolation does not bridge explicit
-  missing values.
+  missing values. Several rows of a series at one x add up, as in stacked
+  bars; tooltips, labels, and the keyboard read their sum. (Areas of
+  several fields are drawn through every row, as lines are.)
 - **Support.** `support: "union"` (the default) stacks at every x any shown
   series has. `support: "intersection"` draws the stack only where every
   shown series has support: before a series' first row or after its last,
@@ -534,6 +536,35 @@ labels keep 4 px apart whatever their offset. With `animation: { values:
 true }`, labels writing the value, alone or as a `{ value: true }` part,
 count through the values between ([counting
 labels](interaction.md#counting-labels)).
+
+### Several rows for one bar
+
+A bar is drawn per row. Where several rows of a series stand at one place,
+their bars are drawn over each other and only the longest shows whole, so
+the chart says so: once in the console (or to `onError` and `"error"`
+listeners, as a `ChartError` of code `"overlapping-rows"` that is not
+`fatal`), naming the mark, how many rows, and one of the places, and in its
+[description](accessibility.md#what-every-chart-has) and
+[report](data.md#what-charts-leave-out), as `overlapping`. Say what one bar
+should show of them:
+
+```ts
+const origins = groupRows(rowView(cars), { by: ["origin"], ops: { mpg: mean("mpg") } });
+bar(origins.table, { x: "origin", y: "mpg" }); // their mean
+bar(sales, { x: "month", y: "units", stack: true }); // a segment per row; tooltips read their sum
+bar(sales, { x: "month", y: "units", series: "region" }); // side by side by a field
+```
+
+```python
+hg.Chart(hg.derive(cars).aggregate(by="origin", mpg=("mpg", "mean"))).bar(x="origin", y="mpg")
+hg.bar(sales, x="month", y="units", stack=True)
+hg.bar(sales, x="month", y="units", series="region")
+```
+
+Rows count at exactly one position, on one side of zero, after filters and
+what the legend hides. Stacks do not count, nor do series laid over each
+other with `dodge: false` (several rows of one of them do), nor bars that
+only share a pixel.
 
 ### Marks sharing a band
 

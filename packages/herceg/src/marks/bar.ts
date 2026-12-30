@@ -112,6 +112,7 @@ import {
   seriesOf,
   type TableMark,
 } from "./mark.ts";
+import { overlapping } from "./overlapping.ts";
 import { PositionStack } from "./position-stack.ts";
 import { bindRows, offAxis, type RowBindings } from "./row-bindings.ts";
 import { MarkRowsCache } from "./rows.ts";
@@ -201,7 +202,7 @@ interface BarStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
    * The bars' fill: a category field (which splits the rows into a bar
    * series per value unless `series` says otherwise; with `series: false`,
    * each bar its value's color) or a color. The short form of
-   * `encode.color`; `fill` wins over it.
+   * `encode.color`; `fill` paints every bar alike in its place.
    */
   color?: CategoryField<S> | CssColor;
   /** Channels per bar: color, fill, stroke, strokeWidth, opacity. */
@@ -531,7 +532,7 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
         }
       : undefined;
     if (typeof spec.series === "string") requireField(table, spec.series, CATEGORY, "bar series");
-    const series = seriesOf(spec, table, "fill");
+    const series = seriesOf(spec, table);
     // Patterns, labels of parts, and labels kept apart (checked there) are the feature compiler's.
     this.featured =
       asksFeatures(spec, FEATURES, table, series) ||
@@ -703,6 +704,16 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
    * rows in different stacks.
    */
   #totalsKey = (s: Series): string => (this.#groupBy === "field" ? s.pair!.field : "");
+
+  get adds() {
+    return this.spec.stack ? this.along : undefined;
+  }
+
+  overlapping(s: Series, frame: Frame) {
+    return this.spec.stack
+      ? { count: 0, first: -1 }
+      : overlapping(s, this.along, this.#categorical, frame);
+  }
 
   get along(): "x" | "y" {
     return this.#horizontal ? "y" : "x";

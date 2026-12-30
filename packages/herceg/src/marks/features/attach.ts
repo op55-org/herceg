@@ -60,9 +60,8 @@ export interface Anchor {
  * edge, how far the mark moves each row (a dodged series), whether it
  * keeps rows a break hides along y at the break's seam (layers do),
  * where a stack on a log axis draws its zeros (the axis' low end),
- * whether its layers curve together (`curved`, tracing two distinct
- * positions past each end of the view), and whether continuity cuts its
- * stack (`cut`, writing breaks between the stack's entries). `path` is the
+ * and whether its layers curve together (`curved`, tracing two distinct
+ * positions past each end of the view). `path` is the
  * edge as drawn in the chart's pixels, which labels at the view's edge
  * stand on, and `curve` the mark's (its steps' corners).
  */
@@ -76,7 +75,6 @@ export interface DrawnEdge {
   readonly seams?: boolean | undefined;
   readonly zeros?: number | undefined;
   readonly curved?: boolean | undefined;
-  readonly cut?: boolean | undefined;
   readonly path?: Polyline | undefined;
   readonly curve?: Curve | undefined;
 }
@@ -436,31 +434,9 @@ function traced(
     }
   }
   if (!union || start >= end) return [start, end];
-  // The layer's rows there: its n-th row at a position stands at the
-  // stack's n-th entry there (as `alongside` in marks/area.ts pairs them),
-  // where it has a row of that occurrence. Where continuity cuts the stack,
-  // breaks it writes between entries stand for no row: an entry with no
-  // top beside a row with one (a row's top is its entry's, and a break
-  // comes before a drawn entry only), counted at the two ends alone.
+  // The layer's rows at those positions: every one it has there.
   const own = (k: number) => s[along][order ? order[k]! : k]!;
-  const tops = along === "x" ? s.y : s.x;
-  const top = s.edges!.top;
-  // Rows of the layer in [first one at k's position, the one at entry k), or through it.
-  const rowsAt = (k: number, through: boolean) => {
-    const p = at(k);
-    const from = startOf(at, n, true, p, 0);
-    const [a, b] = [startOf(own, count, true, p, 0), startOf(own, count, false, 0, p) + 1];
-    let r = through ? k + 1 - from : k - from;
-    if (edge.cut) {
-      r = 0;
-      for (let e = from; e < (through ? k + 1 : k); e++) {
-        const value = a + r < b ? tops[order ? order[a + r]! : a + r]! : 0;
-        if (!(Number.isNaN(top[e]!) && !Number.isNaN(value))) r++;
-      }
-    }
-    return Math.min(a + r, b);
-  };
-  return [rowsAt(start, false), rowsAt(end - 1, true)];
+  return [startOf(own, count, true, at(start), 0), startOf(own, count, false, 0, at(end - 1)) + 1];
 }
 
 /** A value as an edge not traced so draws it: a stack's zeros on a log axis at its low end. */

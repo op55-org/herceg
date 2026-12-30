@@ -56,17 +56,26 @@ export function layCaption(
 }
 
 /**
- * What `marks` left out, counted by unit: "Not drawn: 4 rows, 1 flow."
- * (empty where they left out nothing). (Its units are written here: a
- * value imported from the omissions module would split it into a chunk of
- * its own, shared with the core.)
+ * What `marks` left out, and what they drew over others, counted by unit:
+ * "Not drawn: 4 rows, 1 flow." (empty for neither). (Its units are written
+ * here: a value imported from the omissions module would split it into a
+ * chunk of its own, shared with the core.)
  */
 function shortly(marks: readonly MarkOmissions[], say: Say): string {
-  const units = new Map<OmissionUnit, number>();
-  for (const { omissions } of marks)
-    for (const { unit, count } of omissions) units.set(unit, (units.get(unit) ?? 0) + count);
-  const list = [...units]
-    .map(([unit, count]) => say(`${unit}s`, [`{count} ${unit}`, `{count} ${unit}s`], { count }))
-    .join(", ");
-  return list && say("notDrawn", "Not drawn: {list}.", { list });
+  const listed = (over: boolean) => {
+    const units = new Map<OmissionUnit, number>();
+    for (const { omissions } of marks)
+      for (const { reason, unit, count } of omissions)
+        if ((reason === "overlapping") === over) units.set(unit, (units.get(unit) ?? 0) + count);
+    return [...units]
+      .map(([unit, count]) => say(`${unit}s`, [`{count} ${unit}`, `{count} ${unit}s`], { count }))
+      .join(", ");
+  };
+  const [left, over] = [listed(false), listed(true)];
+  return [
+    left && say("notDrawn", "Not drawn: {list}.", { list: left }),
+    over && say("overlapping", "Drawn over others at one place: {list}.", { list: over }),
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

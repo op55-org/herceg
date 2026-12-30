@@ -25,10 +25,9 @@ describe("series inference", () => {
       ]),
     ),
   );
-  for (const { name, mark, options, series } of inference.cases)
+  for (const { name, options, series } of inference.cases)
     it(name, () => {
-      const paint = mark === "line" ? "stroke" : "fill";
-      expect(seriesOf(options as never, table, paint) ?? null).toBe(series);
+      expect(seriesOf(options as never, table) ?? null).toBe(series);
     });
 });
 

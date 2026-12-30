@@ -47,6 +47,8 @@ export const GERMAN = {
   readAllKeys: "Mit der Taste i alle Datenreihen lesen.",
   notDrawn: "Nicht dargestellt: {list}.",
   notDrawnOf: "Nicht dargestellt ({name}): {list}.",
+  overlapping: "An einer Stelle übereinander gezeichnet: {list}.",
+  overlappingOf: "An einer Stelle übereinander gezeichnet ({name}): {list}.",
   omitted: "{things} {reason}",
   inPanel: "{things} in {panel}",
   rows: { one: "{count} Zeile", other: "{count} Zeilen" },

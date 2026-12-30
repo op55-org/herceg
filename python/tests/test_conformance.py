@@ -60,11 +60,8 @@ def test_series_inference(case):
     options = case["options"]
     if options.get("series") is not None:
         pytest.skip("an explicit series is the method's own")
-    paint = "stroke" if case["mark"] == "line" else "fill"
     kinds = INFERENCE["fields"]
-    found = series_of(
-        options.get("color"), options.get("encode"), options.get(paint), paint, kinds.get
-    )
+    found = series_of(options.get("color"), options.get("encode"), kinds.get)
     assert found == case["series"]
 
 

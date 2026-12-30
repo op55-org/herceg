@@ -95,6 +95,10 @@ export interface ChartMessages {
   notDrawn?: string;
   /** "Not drawn ({name}): {list}.": of one mark, where several left something out. */
   notDrawnOf?: string;
+  /** "Drawn over others at one place: {list}." */
+  overlapping?: string;
+  /** "Drawn over others at one place ({name}): {list}.": of one mark, where several drew some so. */
+  overlappingOf?: string;
   /** "{things} {reason}": what one reason left out, "3 rows missing price". */
   omitted?: string;
   /** "{things} in {panel}": what one panel left out. */

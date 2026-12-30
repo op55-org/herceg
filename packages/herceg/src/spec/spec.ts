@@ -2062,7 +2062,7 @@ export interface LineSpec extends SeriesBase, SeriesTooltip, RowItems {
   /**
    * The lines' color: a category field (a line per value, unless `series`
    * says otherwise), or a color. The short form of `encode.color`;
-   * `stroke` wins over it.
+   * `stroke` paints every line alike in its place.
    */
   color?: string;
   /**

@@ -162,7 +162,7 @@ export interface Series {
  */
 export interface LayerEdges {
   order?: number;
-  /** Positions, ascending; one is repeated for each of the rows a layer has there. */
+  /** Positions, ascending. */
   x: Float64Array;
   top: Float64Array;
   /** Undefined for the bottom layer, which stands on zero. */

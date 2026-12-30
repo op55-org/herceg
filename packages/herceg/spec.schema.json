@@ -2762,6 +2762,16 @@
           "description": "\"Not drawn ({name}): {list}.\": of one mark, where several left something out.",
           "type": "string"
         },
+        "overlapping": {
+          "title": "Overlapping",
+          "description": "\"Drawn over others at one place: {list}.\"",
+          "type": "string"
+        },
+        "overlappingOf": {
+          "title": "Overlapping of",
+          "description": "\"Drawn over others at one place ({name}): {list}.\": of one mark, where several drew some so.",
+          "type": "string"
+        },
         "omitted": {
           "title": "Omitted",
           "description": "\"{things} {reason}\": what one reason left out, \"3 rows missing price\".",
@@ -7112,7 +7122,7 @@
         },
         "color": {
           "title": "Color",
-          "description": "The lines' color: a category field (a line per value, unless `series` says otherwise), or a color. The short form of `encode.color`; `stroke` wins over it.",
+          "description": "The lines' color: a category field (a line per value, unless `series` says otherwise), or a color. The short form of `encode.color`; `stroke` paints every line alike in its place.",
           "type": "string"
         },
         "encode": {

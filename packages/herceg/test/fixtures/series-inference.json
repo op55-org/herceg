@@ -1,5 +1,5 @@
 {
-  "about": "Which field splits a line's, area's, or bar's rows into series, given its spec options and its table's fields' kinds: `series`, or without one a category `color` field (short form or encode.color's field), unless series is false, the color is read through an identity scale of its own, or the mark's own paint (a line's stroke, an area's or bar's fill, flat or in encode) overrides the color. Read by packages/herceg/test/model/conformance.test.ts (seriesOf) and python/tests/test_conformance.py (series_of).",
+  "about": "Which field splits a line's, area's, or bar's rows into series, given its spec options and its table's fields' kinds: `series`, or without one a category `color` field (short form or encode.color's field), whatever else paints the mark, unless series is false or the color is read through an identity scale of its own. Read by packages/herceg/test/model/conformance.test.ts (seriesOf) and python/tests/test_conformance.py (series_of).",
   "fields": {
     "t": "number",
     "v": "number",
@@ -45,16 +45,16 @@
       "series": null
     },
     {
-      "name": "a line's stroke overrides its color",
+      "name": "a line's stroke paints the series its color splits",
       "mark": "line",
       "options": { "color": "region", "stroke": "#000000" },
-      "series": null
+      "series": "region"
     },
     {
-      "name": "encode's stroke overrides a line's color",
+      "name": "encode's stroke too",
       "mark": "line",
       "options": { "color": "region", "encode": { "stroke": { "value": "#000000" } } },
-      "series": null
+      "series": "region"
     },
     {
       "name": "encode's color field splits a line",
@@ -109,10 +109,10 @@
       "series": "region"
     },
     {
-      "name": "an area's fill overrides its color",
+      "name": "an area's fill paints the series its color splits",
       "mark": "area",
       "options": { "color": "region", "fill": "#3266d6" },
-      "series": null
+      "series": "region"
     },
     {
       "name": "a category color field splits bars",
@@ -127,10 +127,10 @@
       "series": null
     },
     {
-      "name": "encode's fill overrides bars' color",
+      "name": "encode's fill by another field paints bars' series",
       "mark": "bar",
       "options": { "color": "region", "encode": { "fill": { "field": "service" } } },
-      "series": null
+      "series": "region"
     },
     {
       "name": "a list of channels splits no series",

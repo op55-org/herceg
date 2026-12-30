@@ -11,6 +11,8 @@
  * - "unknown-field": a field the mark's table does not have.
  * - "field-type": a field whose values a channel cannot take.
  * - "series-varies": a line's or area's color changes within one of its series.
+ * - "overlapping-rows": bars of several rows are drawn over each other at one
+ *   place; the chart draws on.
  * - "unknown-reference": a panel, scale, or mark id the chart does not have.
  * - "unsupported": a well-formed option or combination the chart cannot
  *   draw, such as a nonzero `zIndex` on a 3D mark; the message names what
@@ -25,6 +27,7 @@ export type ChartErrorCode =
   | "unknown-field"
   | "field-type"
   | "series-varies"
+  | "overlapping-rows"
   | "unknown-reference"
   | "unsupported"
   | "layout-failed"

@@ -90,7 +90,7 @@ interface LineStyle<S extends Schema> extends ItemKeyed<S>, SelectionLooks {
   /**
    * The lines' color: a category field (which splits the rows into a line
    * per value unless `series` says otherwise), or a color. The short form
-   * of `encode.color`; `stroke` wins over it.
+   * of `encode.color`; `stroke` paints every line alike in its place.
    */
   color?: CategoryField<S> | CssColor;
   /**
@@ -204,7 +204,7 @@ export class LineMark extends TracedMark<LineSpec> implements Mark<Frozen<LineSp
     const { fields, bound } = bindRows(spec, table, "line", ["x", "y"]);
     this.bound = bound;
     if (typeof spec.series === "string") requireField(table, spec.series, CATEGORY, "line series");
-    const series = seriesOf(spec, table, "stroke");
+    const series = seriesOf(spec, table);
     this.featured = asksFeatures(spec, FEATURES, table, series);
     const roles = rolesOf(table, "line", fields.x!, fields.y!, spec.orient);
     this.roles = roles;

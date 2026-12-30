@@ -19,12 +19,13 @@ styles, text halos, where text sits in its line, and paint order.
 `color` is a mark's primary paint: a line's stroke, a bar's, area's, or
 point's fill. It names a category field, whose values color the marks
 through the chart's `"color"` scale, or gives a CSS color. `stroke` and
-`fill` set those paints themselves and win over `color`.
+`fill` set those paints themselves and win over `color`, whose field still
+names the series: `color: "service", stroke: "#999"` draws a gray line per
+service, and the legend lists each, to hide or show it.
 
 On every mark that draws series, a category `color` field names the series
 too: `color: "service"` draws a line per service, as `series: "service"`
-does, unless the mark gives `series` (another field, or `false`) or its own
-`stroke` or `fill`. This holds for lines, areas, bars, points (on axes, maps,
+does, unless the mark gives `series` (another field, or `false`). This holds for lines, areas, bars, points (on axes, maps,
 and in 3D), histograms, box plots, boxen, violins, error bars, and rugs.
 
 - A line or area has one color per series: a color field that changes

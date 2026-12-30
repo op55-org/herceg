@@ -106,9 +106,8 @@ the model's `inspect()`.
   values are each reachable, and reads what the pointer would read at its
   point (`inspectPosition`, `model/keyboard.ts`). Along the series' axis
   with `snap: "shared"`, other series are read at the first point each
-  draws at the cursor's value (those sharing its positions at its row),
-  except where a mark pairs rows of its series (`Mark.alongside`, as
-  stacked areas do); otherwise as the pointer reads at its pixel, the
+  draws at the cursor's value (those sharing its positions at its row);
+  otherwise as the pointer reads at its pixel, the
   cursor's own point standing for its series.
 
 ## Picking

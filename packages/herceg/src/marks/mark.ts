@@ -899,6 +899,13 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    * it for the text alternative and what they leave out (model/omissions.ts).
    */
   readonly along?: "x" | "y";
+  /** The axis along which a series' rows at one place add up (stacked bars'), so that readings along it read their sum. */
+  readonly adds?: "x" | "y" | undefined;
+  /**
+   * For bars: how many rows of a series stand where another does, drawn over
+   * it, and the first that does (marks/overlapping.ts).
+   */
+  overlapping?(s: Series, frame: Frame): { count: number; first: number };
   /** Number fields of its table a row needs a value of to be drawn, besides its place and value (a point's size). */
   readonly requires?: readonly string[] | undefined;
   /**
@@ -1203,13 +1210,6 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    */
   readonly pickDrawn?: boolean;
   /**
-   * For marks that pair rows of their series (stacks of a series field):
-   * the position of `s` to read beside the point of `anchor` at
-   * `position`, where the keyboard is, or -1 for none; undefined leaves it
-   * to the chart, which reads the first point drawn at the anchor's x.
-   */
-  alongside?(s: Series, anchor: Series, position: number): number | undefined;
-  /**
    * Tooltip text for a row of a series, for marks that show more than one
    * value per point (candlesticks, histogram bins); `format` formats values
    * of the x axis and of the series' y axis. Undefined leaves the chart's.
@@ -1497,24 +1497,20 @@ export interface SeriesSource {
  * The field splitting a line's, area's, or bar's rows into series: its
  * `series`, or without one the category field its color names (`color`, a
  * point's color channel's field, or `encode.color`'s), so that `color:
- * "region"` draws a series per region. None with `series: false`, where the
- * mark's own paint (`paint`: a line's stroke, an area's or bar's fill)
- * overrides the color, or where an identity scale of the channel's own reads
- * the field (one of the chart's is refused, in the feature compiler).
+ * "region"` draws a series per region, also where a `stroke` or `fill` paints
+ * them all alike. None with `series: false`, or where an identity scale of
+ * the channel's own reads the field (one of the chart's is refused, in the
+ * feature compiler).
  */
 export function seriesOf(
   spec: {
     readonly series?: string | false | undefined;
     readonly color?: string | object | undefined;
-    readonly stroke?: string | undefined;
-    readonly fill?: string | undefined;
     readonly encode?: Readonly<Record<string, unknown>> | undefined;
   },
   table: Table,
-  paint: "stroke" | "fill",
 ): string | undefined {
   if (spec.series !== undefined) return spec.series === false ? undefined : spec.series;
-  if (spec[paint] !== undefined || spec.encode?.[paint] !== undefined) return undefined;
   // A point's color may be a channel itself, as encode's is.
   const given = (spec.encode?.color ?? spec.color) as
     | string

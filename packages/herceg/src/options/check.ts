@@ -4,6 +4,8 @@
 // bundlers make it a chunk of its own rather than move what charts load at
 // once into a chunk the two share.
 
+import type { Mark } from "../marks/mark.ts";
+import type { ChartErrorInfo } from "../spec/errors.ts";
 import { axisTypeProblem } from "./axis-type.ts";
 import { CHART_KEYS, MARK_KEYS } from "./keys.ts";
 import { markAxisProblem } from "./mark-axis.ts";
@@ -149,4 +151,30 @@ function pathText(path: readonly (string | number)[], { pathName }: Refusal): st
     text += text && name[0] !== "[" ? `.${name}` : name;
   }
   return text;
+}
+
+/**
+ * What a chart says once of bars of several rows drawn over each other at
+ * one place: how many of `mark`, `marks[index]`, and such a place, `value`.
+ */
+export function overlapInfo(
+  { mark, count }: { readonly mark: Mark; readonly count: number },
+  index: number,
+  value: number | string | null | undefined,
+): Omit<ChartErrorInfo, "phase"> & { phase: "render" } {
+  const { field, values } = mark.identity!;
+  const position = mark.itemPosition!;
+  const at = mark.table!.kind(position as never) === "time" ? new Date(value as number) : value;
+  const by = [...new Set([position, field ?? position])];
+  const ops = values
+    .filter((name) => !by.includes(name))
+    .map((name) => `${JSON.stringify(name)}: mean(${JSON.stringify(name)})`);
+  const axis = mark.along ?? "x";
+  return {
+    code: "overlapping-rows",
+    phase: "render",
+    path: `marks[${index}]`,
+    mark: mark.spec.id ?? index,
+    message: `marks[${index}]: bar ${axis}: ${count} bar${count === 1 ? " is" : "s are"} drawn over others at one place, such as ${JSON.stringify(position)} ${JSON.stringify(at)}; give one row a bar, groupRows(rowView(table), { by: ${JSON.stringify(by)}, ops: { ${ops.join(", ")} } }).table (or sum), stack them with stack: true, or put them side by side by a category field as series or color`,
+  };
 }

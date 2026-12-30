@@ -23,6 +23,7 @@ export const CODES = [
   "unknown-field",
   "field-type",
   "series-varies",
+  "overlapping-rows",
   "series-with-values",
   "unknown-reference",
   "unsupported",

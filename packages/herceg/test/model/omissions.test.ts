@@ -39,6 +39,38 @@ function reported(options: Omit<StaticOptions, "width" | "height">) {
 }
 
 describe("what a chart leaves out", () => {
+  it("counts bars of several rows drawn over each other at one place", () => {
+    const rows = table({
+      x: ["a", "a", "a", "a", "b", "b", "a"],
+      t: [1, 1, 1, 1, 2, 2, 1],
+      late: [2, 2, 2, 2, 1, 1, 2],
+      s: ["p", "p", "q", "q", "p", "q", "p"],
+      v: [5, 3, -2, 0, 4, 4, Number.NaN],
+      w: [1, 1, 1, 1, 1, 1, 1],
+    });
+    // a's 3 over its 5 and b's 4 over its 4; its -2 hangs alone, 0 draws nothing, and NaN is left out.
+    const cases = [
+      [{ x: "x", y: "v" }, 2],
+      [{ x: "v", y: "x" }, 2],
+      [{ x: "t", y: "v" }, 2],
+      [{ x: "late", y: "v" }, 2],
+      [{ x: "x", y: "v", series: "s" }, 1],
+      [{ x: "x", y: "v", series: "s", dodge: false }, 1],
+      [{ x: "x", y: ["v", "w"] }, 7],
+      [{ x: "x", y: "v", stack: true }, 0],
+    ] as const;
+    for (const [options, count] of cases) {
+      const { report, description } = reported({ marks: [bar(rows, options as never)] });
+      const over = report.marks[0]!.omissions.filter(({ reason }) => reason === "overlapping");
+      const named = JSON.stringify(options);
+      expect(
+        over.map((omission) => omission.count),
+        named,
+      ).toEqual(count > 0 ? [count] : []);
+      expect(description.includes("Drawn over others at one place: "), named).toBe(count > 0);
+    }
+  });
+
   it.each(["line", "bar"] as const)(
     "%s: reserved positions leave missing split and facet fields accountable",
     (type) => {

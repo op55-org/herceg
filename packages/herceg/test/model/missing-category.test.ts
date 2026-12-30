@@ -542,7 +542,9 @@ describe("a grid, a pivot, and a chart over one source", () => {
     });
     expect(model.panels()[0]!.x.categories).toEqual(["eu", "(none)", null]);
     expect(xTicks(scene)).toEqual(["eu", "(none)", "(none)"]);
-    expect(model.omissions().flatMap(({ omissions }) => omissions)).toEqual([]);
+    const left = model.omissions().flatMap(({ omissions }) => omissions);
+    // Two rows of one category are drawn over each other, none left out.
+    expect(left.filter(({ reason }) => reason !== "overlapping")).toEqual([]);
     expect(keys()).toEqual([["eu"], [null], ["(none)"]]);
   });
 });

@@ -69,7 +69,7 @@ def point_3d(
     for axis, field in (("x", x), ("y", y), ("z", z)):
         self._require(table, field, _NUMERIC, f"point_3d {axis}")
     # A category color names the series, as on points along axes; series=False keeps one.
-    split = self._series_of(table, series, color, None, fill, "fill", "point_3d")
+    split = self._series_of(table, series, color, None, "point_3d")
     _check_split_color(self, table, color, fill, split, "point_3d", "3D points")
     self._require(table, label_field, ("category",), "point_3d label_field")
     self._check_point_color(
