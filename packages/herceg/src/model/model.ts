@@ -1587,11 +1587,14 @@ export class ChartModel {
   #axisContext(context: AxisContext, scale: string, panel?: number): AxisContext {
     if (!this.#axes) return this.#compiled?.context(context, scale, panel) ?? context;
     const shown = this.#axes(context, scale);
-    // An axis' own tooltipFormat goes over its fields' formats (see `ShownField.over`).
-    return context.spec?.tooltipFormat
+    // An axis' own tooltipFormat goes over its fields' formats (see `ShownField.over`);
+    // the one it takes from its fields writes no shares (`stackInspection`).
+    return shown.spec?.tooltipFormat
       ? {
           ...shown,
-          formatValue: Object.assign(valueFormatter(context, String).bind(null), { own: true }),
+          formatValue: Object.assign(valueFormatter(shown, String).bind(null), {
+            own: !!context.spec?.tooltipFormat,
+          }),
         }
       : shown;
   }

@@ -80,6 +80,15 @@ describe("displays of labels and Intl formats", () => {
     ["pairs", { marks: [line(sales, { x, y: ["revenue", "cost"], series: "region" })] }],
     ["a band", { marks: [area(sales, { x, y1: "cost", y2: "revenue" })] }],
     ["shares", { marks: [area(sales, { x, y: ["revenue", "cost"], stack: "fill" })] }],
+    [
+      "shares on an axis that takes another mark's field format",
+      {
+        marks: [
+          area(sales, { x, y: ["revenue", "cost"], stack: "fill" }),
+          line(sales, { x, y: "revenue" }),
+        ],
+      },
+    ],
     ["times", { marks: [point(sales, { x: "due", y: "revenue", size: "share" })] }],
     [
       "prices",
