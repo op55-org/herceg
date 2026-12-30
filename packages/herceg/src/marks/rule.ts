@@ -2,7 +2,7 @@ import { isoTime } from "../data/iso-time.ts";
 import type { CategoryField, FieldName, PositionField, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { ruleDrawing } from "../draw/rule.ts";
-import { lazyFormat } from "../format/format.ts";
+import { lazyFormat } from "../format/plain.ts";
 import type { Baseline } from "../layout/baseline.ts";
 import { anchorBlock, type BlockAnchor } from "../layout/block.ts";
 import {

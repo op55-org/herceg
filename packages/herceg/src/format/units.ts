@@ -99,7 +99,7 @@ function durations(
     `${at}.maxUnits`,
     "a whole number of units from 1 to 7",
   );
-  const minus = minusSign(locale);
+  const minus = kit.minusSign(locale);
   // The Intl formatter of each number of decimals, made once as values first need it.
   const formatters: Formatter[] = [];
   const intl = (decimals: number) =>
@@ -219,20 +219,4 @@ function shown(value: unknown): string {
   return typeof value === "string" || (typeof value === "object" && value !== null)
     ? JSON.stringify(value)
     : String(value);
-}
-
-/** Minus signs by locale tag; emptied when full, since a page uses a few locales but may spell them many ways. */
-const minuses = new Map<string | undefined, string>();
-const MINUSES = 32;
-
-/** The locale's minus sign, as Intl writes negative numbers; found once per locale. */
-export function minusSign(locale: string | undefined): string {
-  let minus = minuses.get(locale);
-  if (minus === undefined) {
-    const parts = new Intl.NumberFormat(locale).formatToParts(-1);
-    minus = parts.find((part) => part.type === "minusSign")?.value ?? "-";
-    if (minuses.size >= MINUSES) minuses.clear();
-    minuses.set(locale, minus);
-  }
-  return minus;
 }

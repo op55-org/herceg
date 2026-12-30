@@ -9,9 +9,9 @@
 
 import { KIT } from "../fields/compiled.ts";
 import type { FieldText } from "../fields/display.ts";
-import { type Formatter, numberFormatter } from "../format/format.ts";
-import { formatWriter, formOf, intlOptions, NUMBER, PREFIXES } from "../format/patterns.ts";
-import { minusSign } from "../format/units.ts";
+import { type Formatter, minusSign, numberFormatter } from "../format/format.ts";
+import { formatWriter, formOf, intlOptions } from "../format/patterns.ts";
+import { NUMBER, PREFIXES } from "../format/plain.ts";
 import type { FormatSpec } from "../spec/guides.ts";
 import {
   type ColumnContent,

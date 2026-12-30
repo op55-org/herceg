@@ -8,13 +8,8 @@
 
 import type { RowView } from "../data/row-view.ts";
 import type { Table } from "../data/table.ts";
-import {
-  type Formatter,
-  formatNumber,
-  formatTime,
-  intlFormatter,
-  intlReads,
-} from "../format/format.ts";
+import { type Formatter, formatNumber, formatTime } from "../format/format.ts";
+import { plainFormatter, plainReads } from "../format/plain.ts";
 import type { TimeZone } from "../format/zone.ts";
 import { isLayoutMark } from "../marks/layout-mark.ts";
 import type { Mark } from "../marks/mark.ts";
@@ -119,7 +114,7 @@ export function plainFields(config: ChartConfig): ChartFields | undefined {
     const reads = (kind: string) =>
       kind !== "category" &&
       !!settings(format) &&
-      intlReads(format as object, kind === "time", zone, locale);
+      plainReads(format as object, kind === "time", zone, locale);
     const kinds = all.flatMap(({ table }) => (table?.has(name) ? [table.kind(name)] : []));
     if (!(kinds.length ? kinds.every(reads) : reads("number") || reads("time"))) return undefined;
   }
@@ -158,7 +153,7 @@ export function plainFields(config: ChartConfig): ChartFields | undefined {
           kind!,
           zone,
           locale,
-          format && intlFormatter(format, kind === "time", zone, locale),
+          format && plainFormatter(format, kind === "time", zone, locale),
         ),
       } as ShownField;
     }),

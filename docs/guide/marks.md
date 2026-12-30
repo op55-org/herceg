@@ -1159,9 +1159,10 @@ Legends with `swatches: "mark"` draw each series' look: dash, width, marker,
 fill.
 
 Charts using channels beyond constants and scales of categories, looks by
-value, markers, continuity, `where`, label patterns, labels placed by their
-baseline, or coordinates load a feature compiler, once per page, and draw
-their first frame when it has loaded (`chart.loading` settles then). Other
+value, markers, continuity, `where`, labels written by time patterns,
+durations, or units with prefixes, labels placed by their baseline, or
+coordinates load a feature compiler, once per page, and draw their first
+frame when it has loaded (`chart.loading` settles then). Other
 charts never load it.
 
 ## Placing rows by pixels or fractions

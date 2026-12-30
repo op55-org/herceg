@@ -6,6 +6,7 @@ import { table } from "../../src/data/table.ts";
 import { createChart } from "../../src/dom/chart.ts";
 import { line } from "../../src/marks/line.ts";
 import { GUIDE_KIT } from "../../src/model/guides.ts";
+import type { FormatSpec } from "../../src/spec/guides.ts";
 
 // The compiler's module loads, but making the compiler fails, as a module
 // that cannot load would fail the import: at once, or when a test says.
@@ -33,7 +34,7 @@ const texts = () =>
 it("draws nothing while the compiler cannot load, and draws once nothing needs it", async () => {
   const chart = createChart(host, {
     marks: [line(data, { x: "x", y: "v" })],
-    y: { title: "Load", format: { number: ".1f" } },
+    y: { title: "Load", format: { si: "B" } },
   });
   await expect(chart.loading).rejects.toThrow();
   // Still blocked after the failure: no frame, and an export throws what failed.
@@ -43,7 +44,7 @@ it("draws nothing while the compiler cannot load, and draws once nothing needs i
     expect.objectContaining({ phase: "load", message: "offline" }),
   );
   // An update still needing it tries again, and fails again.
-  chart.update({ y: { title: "Again", format: { number: ".2f" } } });
+  chart.update({ y: { title: "Again", format: { si: "W" } } });
   await expect(chart.loading).rejects.toThrow();
   expect(texts()).toEqual([]);
   // Without what needs the compiler, the chart draws.
@@ -61,7 +62,7 @@ it("keeps what an update drew when a load the update made needless fails", async
   const errors: unknown[] = [];
   const chart = createChart(host, {
     marks: [line(data, { x: "x", y: "v" })],
-    y: { title: "Load", format: { number: ".1f" } },
+    y: { title: "Load", format: { si: "B" } },
     onError: (error) => errors.push(error),
   });
   const loading = chart.loading;
@@ -91,13 +92,13 @@ it("asks for the compiler again after a second, and as the page is back online, 
     return Promise.reject(new Error("offline"));
   };
   const [errors, refusals]: [unknown[], unknown[]] = [[], []];
-  const made = (number: string, onError: (error: unknown) => void, on: HTMLElement) =>
+  const made = (format: FormatSpec, onError: (error: unknown) => void, on: HTMLElement) =>
     createChart(on, {
       marks: [line(data, { x: "x", y: "v" })],
-      y: { title: "Load", format: { number } },
+      y: { title: "Load", format },
       onError,
     });
-  const chart = made(".1f", (error) => errors.push(error), host);
+  const chart = made({ si: "B" }, (error) => errors.push(error), host);
   await expect(chart.loading).rejects.toThrow("offline");
   await vi.waitFor(() => expect(asked).toBe(2), { timeout: 3000 });
   await expect(chart.loading).rejects.toThrow("offline");
@@ -107,7 +108,7 @@ it("asks for the compiler again after a second, and as the page is back online, 
   const other = document.createElement("div");
   other.style.cssText = host.style.cssText;
   document.body.append(other);
-  const refused = made("bad", (error) => refusals.push(error), other);
+  const refused = made({ number: "bad" }, (error) => refusals.push(error), other);
   await expect(refused.loading).rejects.toThrow("offline");
   load.failing = async () => guideCompiler(GUIDE_KIT) as never;
   window.dispatchEvent(new Event("online"));

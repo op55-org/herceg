@@ -5,13 +5,8 @@ import { labelHalo } from "../draw/label-halo.ts";
 import { labelsDrawing, textDrawing } from "../draw/labels.ts";
 import { ALL_SIDES, BOTTOM, LEFT, RIGHT, rectDrawing, sideMask, TOP } from "../draw/rect.ts";
 import type { ChartFields } from "../fields/chart.ts";
-import {
-  type Formatter,
-  formatTime,
-  intlFormatter,
-  lazyFormat,
-  numberFormatter,
-} from "../format/format.ts";
+import { type Formatter, formatTime, numberFormatter } from "../format/format.ts";
+import { lazyFormat, plainFormatter } from "../format/plain.ts";
 import { shareFormatter } from "../format/share.ts";
 import { drawnLabels, turnOf } from "../layout/drawn-labels.ts";
 import {
@@ -1830,8 +1825,7 @@ export class BarMark extends RowsMark<BarSpec> implements Mark<Frozen<BarSpec>> 
       const format =
         (options.pattern
           ? features?.of(this)?.format?.(options.format!, locale, "bar labels.format")
-          : options.format &&
-            numberFormatter(options.format as Intl.NumberFormatOptions, locale)) ??
+          : options.format && plainFormatter(options.format, false, "UTC", locale)) ??
         (this.#fill && options.field === undefined
           ? shareFormatter(locale)
           : (value: number) => (Math.abs(value) >= 1 || value === 0 ? whole(value) : small(value)));
@@ -2467,7 +2461,7 @@ function displayedText(
       const time = name !== undefined && table.kind(name as never) === "time";
       const own =
         options.format &&
-        (options.pattern ? format : intlFormatter(options.format, time, zone, locale));
+        (options.pattern ? format : plainFormatter(options.format, time, zone, locale));
       const plain = own ?? (time ? (at: number) => formatTime(at, zone, locale) : format);
       const shown = name === undefined ? undefined : fields.of(table, name);
       writer =

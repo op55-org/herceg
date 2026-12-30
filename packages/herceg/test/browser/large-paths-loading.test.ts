@@ -54,7 +54,7 @@ function long(compiled: boolean): Chart {
   const chart = createChart(host, {
     marks: [line(table({ x, y }), { x: "x", y: "y", stroke: "#ff0000", strokeWidth: 60 })],
     renderer: "canvas",
-    y: { domain: [0, 1], ...(compiled && { format: { number: ".1f" } }) },
+    y: { domain: [0, 1], ...(compiled && { format: { si: "B" } }) },
   });
   charts.push(chart);
   return chart;

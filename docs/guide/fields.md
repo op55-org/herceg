@@ -495,9 +495,9 @@ never keys anything: legend entries, colors, hidden series, selections,
 events' values, and links' substitutions stay raw, so a series renamed by
 a display keeps its color and visibility.
 
-Displays by field name that give a `label`, Intl options as their `format`,
-or both draw with the chart's first code: nothing more loads for money,
-percent, and names.
+Displays by field name that give a `label`, a `format` of Intl options or a
+number pattern, or both draw with the chart's first code: nothing more loads
+for money, percent, and names.
 
 ```ts
 fields: { revenue: { label: "Revenue", format: { style: "currency", currency: "USD" } } }
@@ -506,7 +506,7 @@ fields: { revenue: { label: "Revenue", format: { style: "currency", currency: "U
 Before its first frame (`chart.loading` settles then), a chart loads the
 code that writes other displays for:
 
-- any other setting or form of format (patterns, durations, units), rules
+- any other setting or form of format (time patterns, durations, units), rules
   in a list, and displays from `compileFields`;
 - pies, maps, and the other [layout marks](#layout-marks);
 - number and time fields with a format that a mark places in bands;

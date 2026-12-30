@@ -6,7 +6,8 @@ import { ArcPath, arcDrawing, traceSector } from "../draw/arc.ts";
 import { type PlainLabel, plainLabels } from "../draw/labels.ts";
 import { shapesDrawing } from "../draw/shapes.ts";
 import type { ChartFields, ShownField } from "../fields/chart.ts";
-import { type Formatter, formatNumber, lazyFormat, numberFormatter } from "../format/format.ts";
+import { type Formatter, formatNumber } from "../format/format.ts";
+import { lazyFormat, plainFormatter } from "../format/plain.ts";
 import { fitText, isEllipsis, oneLineText } from "../layout/text.ts";
 import type { FormatUser, FormatWrite } from "../model/features.ts";
 import type { LegendEntry } from "../model/legend.ts";
@@ -213,7 +214,7 @@ export class GaugeMark extends TableLayoutMark<GaugeSpec> implements LayoutMark,
     const ends: Formatter = this.featured
       ? this.#formats!(given!, locale, "gauge format")
       : given
-        ? numberFormatter(given as Intl.NumberFormatOptions, locale)
+        ? plainFormatter(given, false, "UTC", locale)
         : display?.format
           ? this.#formats!(display.format, locale, `chart ${display.from.format}.format`)
           : (v) => formatNumber(v, locale);

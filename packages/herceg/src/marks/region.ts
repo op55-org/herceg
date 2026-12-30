@@ -1,7 +1,8 @@
 import type { CategoryField, FieldName, PositionField, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
 import { rectDrawing, sideMask } from "../draw/rect.ts";
-import { type Formatter, lazyFormat } from "../format/format.ts";
+import type { Formatter } from "../format/format.ts";
+import { lazyFormat } from "../format/plain.ts";
 import type { Baseline } from "../layout/baseline.ts";
 import { anchorBlock, type BlockAnchor } from "../layout/block.ts";
 import {

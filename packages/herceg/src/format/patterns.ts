@@ -8,7 +8,8 @@
 
 import type { FiscalSpec, NumberPatternFormat } from "../spec/guides.ts";
 import type { Formatter, NumberFormat, TimeFormat } from "./format.ts";
-import { minusSign, type UnitFormat, unitWriter } from "./units.ts";
+import type { NUMBER, numberWriter } from "./plain.ts";
+import { type UnitFormat, unitWriter } from "./units.ts";
 import type { TimeZone } from "./zone.ts";
 
 /**
@@ -19,6 +20,9 @@ export interface FormatKit {
   numberFormatter(options: NumberFormat, locale?: string): Formatter;
   timeFormatter(options: TimeFormat, zone: TimeZone, locale?: string): Formatter;
   toWall(zone: TimeZone, t: number): number;
+  minusSign(locale: string | undefined): string;
+  numberWriter: typeof numberWriter;
+  NUMBER: typeof NUMBER;
 }
 
 /** The keys that tell formats' forms apart; a format without one is Intl options. */
@@ -107,48 +111,21 @@ function cached(key: string, make: () => Formatter): Formatter {
   return formatter;
 }
 
-// [sign][,][.precision][~][type]
-export const NUMBER = /^([-+( ])?(,)?(?:\.(\d{1,2}))?(~)?([defgs%]?)$/;
-export const PREFIXES = [
-  "y",
-  "z",
-  "a",
-  "f",
-  "p",
-  "n",
-  "µ",
-  "m",
-  "",
-  "k",
-  "M",
-  "G",
-  "T",
-  "P",
-  "E",
-  "Z",
-  "Y",
-];
-
 /**
- * Writes numbers as a d3-format pattern says: a sign ("-" for negative
- * numbers only, the default; "+" for both; "(" for parentheses around
- * negative ones; " " for a space before positive ones), "," to group
- * thousands, ".precision", "~" to trim trailing zeros, and a type: d
- * (whole numbers), f (fixed decimals), e (exponent), g (significant
- * digits), s (significant digits with an SI prefix), % (percent), or none
- * (as "~g" with 12 digits); with the format's `prefix` before and `suffix`
- * after finite numbers, inside their sign ("-$5", "($5)"). Throws, naming
- * the format's path `at`, for other patterns, and for a fiscal year, which
- * numbers have none.
+ * Writes numbers as a pattern says (format/plain.ts `numberWriter`).
+ * Throws, naming the format's path `at`, for a pattern not read there, and
+ * for a fiscal year, which numbers have none.
  */
 export function numberPattern(
   kit: FormatKit,
-  format: { number: string; prefix?: string; suffix?: string; fiscal?: unknown },
+  format: NumberPatternFormat & { fiscal?: unknown },
   locale: string | undefined,
   at: string,
 ): Formatter {
   if (format.fiscal !== undefined)
     throw new Error(`${at}.fiscal: numbers have no fiscal year; give time, or drop fiscal`);
+  const write = kit.numberWriter(format, locale);
+  if (write) return write;
   const { number: pattern, prefix = "", suffix = "" } = format;
   for (const [key, text] of [
     ["prefix", prefix],
@@ -156,79 +133,16 @@ export function numberPattern(
   ])
     if (typeof text !== "string")
       throw new Error(`${at}.${key}: expected text; received ${JSON.stringify(text)}`);
-  const where = `${at}.number`;
-  return cached(JSON.stringify(["n", locale, pattern, prefix, suffix]), () => {
-    const match = NUMBER.exec(pattern);
-    if (!match)
-      throw new Error(
-        `${where}: "${pattern}" is not a number pattern herceg reads; write [sign][,][.precision][~][type] with type d, f, e, g, s, or %, such as ",.2f" or ".1%"`,
-      );
-    const [, sign = "-", comma, given, tilde, kind] = match;
-    const type = kind || "g";
-    const trim = tilde !== undefined || !kind;
-    const precision = given !== undefined ? Number(given) : kind ? 6 : 12;
-    // d3-format's bounds, which are Intl's: built once here, not as values are written.
-    if ((type === "g" || type === "s") && !(precision >= 1 && precision <= 21))
-      throw new Error(
-        `${where}: "${pattern}" asks for ${precision} significant digits; give 1 to 21`,
-      );
-    if ("fe%".includes(type) && precision > 20)
-      throw new Error(`${where}: "${pattern}" asks for ${precision} decimals; give 0 to 20`);
-    // The Intl formatters the pattern writes with, made once each, as values
-    // first need them: by decimals (0 to 20), significant digits, and plain.
-    const formatters: Formatter[] = [];
-    const intl = (key: number, options: Intl.NumberFormatOptions) =>
-      (formatters[key] ??= kit.numberFormatter({ useGrouping: !!comma, ...options }, locale));
-    const fixed = (p: number) =>
-      intl(p, { minimumFractionDigits: trim ? 0 : p, maximumFractionDigits: p });
-    const significant = () =>
-      intl(21, {
-        minimumSignificantDigits: trim ? 1 : precision,
-        maximumSignificantDigits: precision,
-      });
-    /** A mantissa and exponent as toExponential writes them, the mantissa in the locale ("1.2e+4"). */
-    const exponential = (text: string) => {
-      const [mantissa, exponent] = text.split("e");
-      const decimals = mantissa!.split(".")[1]?.length ?? 0;
-      return `${fixed(decimals)(Number(mantissa))}e${exponent}`;
-    };
-    /** |value| as the type writes it, and the value its digits show (for the sign). */
-    const body = (x: number): [string, number] => {
-      switch (type) {
-        case "d":
-          return [fixed(0)(Math.round(x)), Math.round(x)];
-        case "f":
-          return [fixed(precision)(x), Number(x.toFixed(precision))];
-        case "%":
-          return [`${fixed(precision)(x * 100)}%`, Number((x * 100).toFixed(precision))];
-        case "e": {
-          const text = x.toExponential(precision);
-          return [exponential(text), Number(text)];
-        }
-        case "s": {
-          const shown = x === 0 ? 0 : Number(x.toPrecision(precision));
-          const k = shown === 0 ? 0 : Math.max(-8, Math.min(8, Math.floor(Math.log10(shown) / 3)));
-          return [significant()(shown / 10 ** (3 * k)) + PREFIXES[k + 8]!, shown];
-        }
-        default: {
-          // Exponential where toPrecision writes one, as d3-format does.
-          const text = x.toPrecision(precision);
-          const shown = Number(text);
-          return [text.includes("e") ? exponential(text) : significant()(shown), shown];
-        }
-      }
-    };
-    const minus = minusSign(locale);
-    return (value) => {
-      if (!Number.isFinite(value)) return intl(22, {})(value);
-      // The text around the number goes inside its sign, as d3-format's "$" does: "-$5".
-      const [written, shown] = body(Math.abs(value));
-      const text = prefix + written + suffix;
-      // Values that round to zero are written without a minus sign.
-      if (value < 0 && shown !== 0) return sign === "(" ? `(${text})` : minus + text;
-      return (sign === "+" ? "+" : sign === " " ? " " : "") + text;
-    };
-  });
+  const [, , , precision, , type] = kit.NUMBER.exec(pattern) ?? [];
+  throw new Error(
+    `${at}.number: "${pattern}" ${
+      precision === undefined
+        ? 'is not a number pattern herceg reads; write [sign][,][.precision][~][type] with type d, f, e, g, s, or %, such as ",.2f" or ".1%"'
+        : /[fe%]/.test(type!)
+          ? `asks for ${Number(precision)} decimals; give 0 to 20`
+          : `asks for ${Number(precision)} significant digits; give 1 to 21`
+    }`,
+  );
 }
 
 const DIRECTIVE = /%(-?)(.?)/g;

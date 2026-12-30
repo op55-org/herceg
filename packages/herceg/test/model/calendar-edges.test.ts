@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
-import { numberFormatter, timeFormatter } from "../../src/format/format.ts";
 import { timePattern } from "../../src/format/patterns.ts";
 import { toWall, zoneOffset } from "../../src/format/zone.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { placeCalendar } from "../../src/marks/heatmap-calendar.ts";
 import { line } from "../../src/marks/line.ts";
+import { GUIDE_KIT } from "../../src/model/guides.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderToSVG } from "../../src/render/static.ts";
@@ -84,13 +84,7 @@ describe("calendar edge cases", () => {
     const zone = "America/St_Johns";
     const t = Date.parse("2010-11-07T02:32:00Z");
     expect(zoneOffset(zone, t)).toBe(-3.5 * 3_600_000);
-    const format = timePattern(
-      { toWall, timeFormatter, numberFormatter },
-      { time: "%Y-%m-%d %H:%M %z" },
-      zone,
-      "en-US",
-      "format",
-    );
+    const format = timePattern(GUIDE_KIT, { time: "%Y-%m-%d %H:%M %z" }, zone, "en-US", "format");
     expect(format(t)).toBe("2010-11-06 23:02 -0330");
     const calendar = placeCalendar(Float64Array.of(t), "weeks", "mon", zone, "en-US");
     expect(calendar.bands.across.labels[calendar.rows.across[0]!]).toBe("Sat");

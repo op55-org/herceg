@@ -1,11 +1,11 @@
 import {
   type Formatter,
-  intlFormatter,
   numberTickLabels,
   timeTickLabels,
   timeValueFormatter,
   wholeFirst,
 } from "../format/format.ts";
+import { plainFormatter } from "../format/plain.ts";
 import type { TimeZone } from "../format/zone.ts";
 import type { AxisOptions } from "../guides/options.ts";
 import { fitText, type MeasureText, shapedMeasure, textHeight, textWidth } from "../layout/text.ts";
@@ -574,9 +574,9 @@ export function valueFormatter(context: AxisContext, fallback: Formatter): Forma
   return format ? writerOf(context, format) : fallback;
 }
 
-/** Writes values of `context`'s axis by Intl options, the forms of `format` the guide compiler leaves. */
+/** Writes values of `context`'s axis in `format`, of the forms the guide compiler leaves. */
 function writerOf({ type, zone, locale }: AxisContext, format: object): Formatter {
-  return intlFormatter(format, type === "time", zone, locale);
+  return plainFormatter(format, type === "time", zone, locale);
 }
 
 /**

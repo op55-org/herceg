@@ -272,7 +272,8 @@ What marks draw beyond constant paint belongs to the **feature compiler**
 (`marks/features/`): channels by field, scale, condition, or a list of
 them; rank tests; scales of
 categories; looks by series or row (`style.by`); markers; runs
-(`continuity`, `where`); label patterns. A live chart loads it before
+(`continuity`, `where`); labels' formats other than Intl options and
+number patterns. A live chart loads it before
 drawing a configuration that uses any of it, as it loads the guide
 compiler; static output brings both (`render/compilers.ts`). The hooks in
 the core cost the line entry about 870 bytes gzip; the compiler chunk is

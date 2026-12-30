@@ -7,7 +7,8 @@
 import { origins } from "../data/origin.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { PositionField, Schema, Table } from "../data/table.ts";
-import { formatNumber, numberFormatter, timeFormatter } from "../format/format.ts";
+import { formatNumber, minusSign, numberFormatter, timeFormatter } from "../format/format.ts";
+import { NUMBER, numberWriter } from "../format/plain.ts";
 import { toWall } from "../format/zone.ts";
 import type { DisplayedKind, FieldDisplay } from "../spec/fields.ts";
 import { KINDS, shown } from "./check.ts";
@@ -33,7 +34,16 @@ import {
 import { missingValue } from "./values.ts";
 
 /** The formatters and zone arithmetic displays write with, where there is no chart to hand them. */
-export const KIT = { numberFormatter, timeFormatter, toWall, formatNumber, missingValue };
+export const KIT = {
+  numberFormatter,
+  numberWriter,
+  NUMBER,
+  minusSign,
+  timeFormatter,
+  toWall,
+  formatNumber,
+  missingValue,
+};
 
 /**
  * What a display is asked for: a table's field, or a field by name and

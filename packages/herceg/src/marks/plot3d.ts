@@ -21,7 +21,8 @@
 
 import type { Table } from "../data/table.ts";
 import { facesDrawing } from "../draw/faces.ts";
-import { type Formatter, formatNumber, lazyFormat, timeValueFormatter } from "../format/format.ts";
+import { type Formatter, formatNumber, timeValueFormatter } from "../format/format.ts";
+import { isPattern, lazyFormat } from "../format/plain.ts";
 import type { AxisOptions } from "../guides/options.ts";
 import type { Mapping } from "../lod/m4.ts";
 import {
@@ -851,7 +852,8 @@ function planAxis3D(
   if (
     (ticks !== undefined && typeof ticks !== "number") ||
     [format, tooltipFormat].some(
-      (given) => typeof given === "function" || lazyFormat(given as object | undefined),
+      (given) =>
+        typeof given === "function" || isPattern(given) || lazyFormat(given as object | undefined),
     )
   )
     throw new Error(

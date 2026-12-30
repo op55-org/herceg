@@ -17,13 +17,14 @@ import { missingValue } from "../fields/values.ts";
 import {
   type Formatter,
   formatNumber,
-  lazyFormat,
+  minusSign,
   numberFormatter,
   numberTickLabels,
   timeFormatter,
   timeTickLabels,
   wholeFirst,
 } from "../format/format.ts";
+import { isPattern, lazyFormat, NUMBER, numberWriter } from "../format/plain.ts";
 import { shareFormatter } from "../format/share.ts";
 import { constantTime, fromWall, toWall } from "../format/zone.ts";
 import type { ChartAxisOptions } from "../guides/options.ts";
@@ -145,6 +146,9 @@ export const GUIDE_KIT = {
   textPaint,
   formatNumber,
   numberFormatter,
+  numberWriter,
+  NUMBER,
+  minusSign,
   shareFormatter,
   numberTickLabels,
   timeFormatter,
@@ -660,12 +664,13 @@ function alignsTickLabels(config: ChartConfig): boolean {
 
 /**
  * Whether a configuration uses what only the guide compiler plans: ticks
- * other than a number, formats other than Intl options (patterns,
- * durations, units with prefixes), `scales`, `guides`, axes' `place` and
+ * other than a number, formats other than Intl options and number patterns
+ * (time patterns, durations, units with prefixes), `scales`, `guides`, axes' `place` and
  * `room`, and legend settings beyond its place and style.
  */
 export function needsGuides(config: ChartConfig, plain?: ChartFields): boolean {
   const { x, y, yRight, legend, panels, scales } = config;
+  const marks = config.marks as readonly Mark[];
   return (
     // Field displays write axes' text; position scales, the short forms'
     // and the chart's own, are planned there; and the omission caption.
@@ -678,7 +683,7 @@ export function needsGuides(config: ChartConfig, plain?: ChartFields): boolean {
     ) ||
     alignsTickLabels(config) ||
     // Marks painted out of their order, and on scales of the chart's own.
-    (config.marks as readonly Mark[]).some(
+    marks.some(
       ({ bound, scaled, spec }) =>
         scaled ||
         !!spec.zIndex ||
@@ -693,6 +698,18 @@ export function needsGuides(config: ChartConfig, plain?: ChartFields): boolean {
         scale?.type !== "identity" &&
         (scale?.type || !(scale && "map" in scale)),
     ) ||
+    // Numbers' patterns on axes of times or categories, which it refuses:
+    // wherever the chart or a panel gives the pattern, and either the type.
+    (["x", "y", "yRight"] as const).some((name) => {
+      const axes = [config, ...(panels?.list ?? [])].flatMap((given) => given[name] ?? []);
+      return (
+        axes.some(({ format, tooltipFormat }) => isPattern(format) || isPattern(tooltipFormat)) &&
+        (axes.some(({ type }) => type === "time") ||
+          marks.some((mark) =>
+            ["time", "category"].includes(mark.channelKind?.(name === "x" ? "x" : "y") as string),
+          ))
+      );
+    }) ||
     [
       x,
       y,
@@ -713,7 +730,7 @@ export function needsGuides(config: ChartConfig, plain?: ChartFields): boolean {
             axis.order) !== undefined ||
           [axis.ticks, axis.format, axis.tooltipFormat].some(
             (setting) =>
-              // Patterns, durations, units with prefixes, and Intl options with a fiscal year, which it refuses.
+              // Time patterns, durations, units with prefixes, and what it refuses.
               typeof setting === "function" || lazyFormat(setting as object | undefined),
           )),
     ) ||

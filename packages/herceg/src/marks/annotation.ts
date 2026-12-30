@@ -14,7 +14,8 @@ import type { Schema, Table } from "../data/table.ts";
 import { leaderDrawingOf } from "../draw/leaders.ts";
 import { markupOf, n } from "../draw/markup.ts";
 import type { Steps } from "../fields/display.ts";
-import { type Formatter, formatNumber, lazyFormat, numberFormatter } from "../format/format.ts";
+import { type Formatter, formatNumber } from "../format/format.ts";
+import { lazyFormat, plainFormatter } from "../format/plain.ts";
 import { coordinateAt } from "../layout/position.ts";
 import type { CompiledFeatures } from "../model/features.ts";
 import type { PositionScale } from "../scale/scale.ts";
@@ -748,7 +749,7 @@ export class AnnotationData {
     const format = this.label?.format;
     if (!format) return undefined;
     if (lazyFormat(format)) return pattern?.(format, locale, `${this.#role} label.format`);
-    return numberFormatter(format as Intl.NumberFormatOptions, locale);
+    return plainFormatter(format, false, "UTC", locale);
   }
 
   /**

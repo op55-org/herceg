@@ -4,12 +4,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { category, time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
+import type { AxisOptions } from "../../src/guides/options.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { area } from "../../src/marks/area.ts";
+import { bar } from "../../src/marks/bar.ts";
 import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
+import { rule } from "../../src/marks/rule.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
+import { panels } from "../../src/model/panels.ts";
 import { staticCompilers } from "../../src/render/compilers.ts";
 import { renderSvg } from "../../src/render/svg.ts";
 
@@ -21,6 +25,7 @@ const sales = table({
 });
 const x = "day";
 const y = "revenue";
+const money = { number: ",.0f", prefix: "$" };
 
 function drawn(config: ChartConfig, compilers: ConstructorParameters<typeof ChartModel>[2] = []) {
   const model = new ChartModel(
@@ -81,4 +86,61 @@ describe("a chart's first code", () => {
         ).toBe(true);
     },
   );
+
+  it.each<[string, ChartConfig]>([
+    ["ticks", { y: { format: money }, marks: [line(sales, { x, y })] }],
+    ["ticks that round alike", { y: { format: { number: "~s" }, domain: [0, 3] }, marks: [] }],
+    ["ticks of a log scale", { y: { format: money, type: "log" }, marks: [line(sales, { x, y })] }],
+    ["tooltips", { y: { tooltipFormat: { number: ".1%" } }, marks: [line(sales, { x, y })] }],
+    ["fields", { fields: { revenue: { format: money } }, marks: [line(sales, { x, y })] }],
+    ["bars' labels", { marks: [bar(sales, { x, y, labels: { format: money } })] }],
+    ["rules' labels", { marks: [rule({ y: 9, label: { text: "Goal", format: money } })] }],
+  ])("writes number patterns of %s as the compilers do", (_, config) => {
+    const first = drawn(config);
+    expect(first.lacks).toEqual([false, false, false, false]);
+    expect(first.shown).toEqual(drawn(config, staticCompilers()).shown);
+  });
+
+  const marks = [line(sales, { x, y })];
+  /** Two subplots, the right one with an axis of its own. */
+  const halves = (own: AxisOptions) => panels([{ id: "left" }, { id: "right", y: own }]);
+  const both = [line(sales, { x, y, panel: "left" }), line(sales, { x, y, panel: "right" })];
+  it.each<[string, ChartConfig]>([
+    ["of no pattern", { y: { format: { number: "$,.0f" } }, marks }],
+    ["asking for too many digits", { y: { format: { number: ".30g" } }, marks }],
+    [
+      "with another form's setting",
+      { y: { format: { number: ".1f", decimals: 2 } as never }, marks },
+    ],
+    ["on a time axis", { x: { format: money }, marks }],
+    ["on a category axis", { x: { format: money }, marks: [bar(sales, { x: "region", y })] }],
+    [
+      "on an axis a panel makes one of times",
+      {
+        y: { scope: "panel", format: money },
+        panels: halves({ type: "time" }),
+        marks: both,
+      },
+    ],
+    [
+      "a panel gives an axis of times",
+      {
+        y: { scope: "panel", type: "time" },
+        panels: halves({ format: money }),
+        marks: both,
+      },
+    ],
+  ])("loads what refuses a number pattern %s", (_, config) => {
+    expect(new ChartModel(config).lacks()[0]).toBe(true);
+    const whole = new ChartModel(config, undefined, staticCompilers());
+    whole.setSize(640, 360, 1);
+    expect(() => whole.scene(estimateText)).toThrow(/format/);
+  });
+
+  it("loads what makes room for the lines of a number pattern", () => {
+    const format = { number: ".1f", prefix: "USD\n" };
+    expect(drawn({ y: { format }, marks }).lacks[0]).toBe(true);
+    expect(drawn({ fields: { revenue: { format } }, marks }).lacks[0]).toBe(true);
+    expect(drawn({ marks: [bar(sales, { x, y, labels: { format } })] }).lacks[1]).toBe(true);
+  });
 });

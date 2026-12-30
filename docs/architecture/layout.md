@@ -289,9 +289,9 @@ the model's `lacks` adds state only the compiler's legends read
   of one instant plans its automatic ticks within that instant
   (`loneInstant`), its domain the hour either side. Steps closer than two pixels give way
   to coarser ones on the same boundaries, generated directly, so work
-  follows ticks drawn. Formats are Intl options, patterns
-  (`format/patterns.ts`: d3-format and strftime subsets, compiled once), or
-  functions. A tick is its value, never its text (`writtenTicks` in
+  follows ticks drawn. Formats are Intl options, patterns of numbers
+  (a d3-format subset, `format/plain.ts`) and times (a strftime subset,
+  `format/patterns.ts`), compiled once, or functions. A tick is its value, never its text (`writtenTicks` in
   `model/axis.ts`): where a format writes neighbors alike, a coarser step
   it tells apart takes their place, and a label still repeating the one
   before is left blank, its tick and grid line kept.
@@ -400,7 +400,7 @@ read through their kit (`GUIDE_KIT.loaded`), so neither imports it and
 charts without displays load none of it. Static output loads it with the
 compilers (`render/compilers.ts`).
 
-- **Labels and Intl formats** are read by the chart's first code
+- **Labels, Intl formats, and number patterns** are read by the chart's first code
   (`plainFields`, `fields/plain.ts`): undefined unless it reads every
   display given and nothing drawn asks more of them. It never refuses:
   whatever it does not know (a misspelled option too, which

@@ -12,7 +12,8 @@ export type Formatter = (value: number) => string;
 const numberFormats = new Map<string, Intl.NumberFormat>();
 const timeFormats = new Map<string, Intl.DateTimeFormat>();
 
-function cached<T>(cache: Map<string, T>, key: string, create: () => T): T {
+/** The value of `key` in `cache`, made by `create` once. */
+export function cached<T>(cache: Map<string, T>, key: string, create: () => T): T {
   let value = cache.get(key);
   if (value === undefined) {
     value = create();
@@ -47,16 +48,6 @@ export function timeFormatter(options: TimeFormat, zone: TimeZone, locale?: stri
   return timeFormat(options, zone, locale).format;
 }
 
-/** The formatter of Intl options `format` for values of a time or number field or axis. */
-export function intlFormatter(
-  format: object,
-  time: boolean,
-  zone: TimeZone,
-  locale?: string,
-): Formatter {
-  return time ? timeFormatter(format, zone, locale) : numberFormatter(format, locale);
-}
-
 /** What `intlReads` found of each format: charts ask again with every update. */
 const readings = new Map<string, boolean>();
 
@@ -77,15 +68,20 @@ export function intlReads(format: object, time: boolean, zone: TimeZone, locale?
   });
 }
 
-/**
- * Whether the chart's lazily loaded code writes `format` (format/patterns.ts):
- * a pattern, a duration, or a unit with prefixes, where Intl options are
- * written here; and refuses it, for Intl options with a fiscal year.
- */
-export function lazyFormat(format: object | undefined): boolean {
-  return ["number", "time", "duration", "si", "binary", "fiscal"].some(
-    (key) => (format as Record<string, unknown> | undefined)?.[key] !== undefined,
-  );
+/** Minus signs by locale tag; emptied when full, since a page uses a few locales but may spell them many ways. */
+const minuses = new Map<string | undefined, string>();
+const MINUSES = 32;
+
+/** The locale's minus sign, as Intl writes negative numbers; found once per locale. */
+export function minusSign(locale: string | undefined): string {
+  let minus = minuses.get(locale);
+  if (minus === undefined) {
+    const parts = new Intl.NumberFormat(locale).formatToParts(-1);
+    minus = parts.find((part) => part.type === "minusSign")?.value ?? "-";
+    if (minuses.size >= MINUSES) minuses.clear();
+    minuses.set(locale, minus);
+  }
+  return minus;
 }
 
 /**

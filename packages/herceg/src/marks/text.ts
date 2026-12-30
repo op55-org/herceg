@@ -1,6 +1,7 @@
 import type { CategoryField, FieldName, PositionField, Schema, Table } from "../data/table.ts";
 import { labelHalo } from "../draw/label-halo.ts";
-import { type Formatter, formatNumber, lazyFormat } from "../format/format.ts";
+import { type Formatter, formatNumber } from "../format/format.ts";
+import { lazyFormat } from "../format/plain.ts";
 import type { Baseline } from "../layout/baseline.ts";
 import {
   type LabelledMark,
