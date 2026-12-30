@@ -859,8 +859,11 @@ def _resvg(resvg_py: Any, rendered: dict[str, Any], faces: list[dict[str, str]])
     """resvg's PNG of the rendered SVG, its text in the supplied faces alone
     when there are any (resvg takes them as files, local to this export and
     removed on success or failure)."""
+    # resvg reads every line left to right but for characters that isolate one
+    # reading by its first letter, which it takes in place of the attribute.
+    svg = re.sub(r'(unicode-bidi="plaintext"[^>]*>)([^<]+)', "\\1\u2068\\2\u2069", rendered["svg"])
     if not faces:
-        return bytes(resvg_py.svg_to_bytes(svg_string=rendered["svg"]))
+        return bytes(resvg_py.svg_to_bytes(svg_string=svg))
     families = {}
     for face in faces:
         family = face["family"].strip().strip("\"'").strip()
@@ -873,7 +876,7 @@ def _resvg(resvg_py: Any, rendered: dict[str, Any], faces: list[dict[str, str]])
             paths.append(str(path))
         return bytes(
             resvg_py.svg_to_bytes(
-                svg_string=rendered["svg"],
+                svg_string=svg,
                 font_files=paths,
                 skip_system_fonts=True,
                 sans_serif_family=families.get("sans-serif"),

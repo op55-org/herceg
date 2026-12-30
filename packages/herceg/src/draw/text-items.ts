@@ -1,12 +1,13 @@
 // Text items as canvases paint them, as SVG and PDF draw them, and the
-// drawing of labels in styles of their own. Imports nothing of the chart's
-// at run time: the feature compiler draws the labels following series with
-// it, and the chart hands it the markup of text items, so a chart that
-// draws no such labels on a canvas carries none of it.
+// drawing of labels in styles of their own. Imports next to nothing of the
+// chart's at run time: the feature compiler draws the labels following
+// series with it, and the chart hands it the markup of text items, so a
+// chart that draws no such labels on a canvas carries none of it.
 
 import type { Drawing, LabelsGeometry, TextItem } from "../scene/scene.ts";
 import type { ResolvedHalo } from "../style/style.ts";
 import type { Theme } from "../theme.ts";
+import { directionOf } from "./markup.ts";
 
 /** Labels in styles of their own, as positioned text items (boxes, fonts, sizes), whose markup `markup` writes. */
 export function labelsDrawingOf(
@@ -79,12 +80,14 @@ export function paintLines(
     context.lineWidth = halo.width;
     context.lineJoin = "round";
     lines.forEach((line, i) => {
+      context.direction = directionOf(line);
       context.strokeText(line, x, y + i * lineHeight);
     });
   }
   context.globalAlpha = opacity;
   context.fillStyle = style.fill;
   lines.forEach((line, i) => {
+    context.direction = directionOf(line);
     context.fillText(line, x, y + i * lineHeight);
   });
   context.globalAlpha = base;

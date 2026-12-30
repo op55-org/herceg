@@ -3,10 +3,13 @@
 // out by its left and right: its SVG (live, static, and its snapshots) is
 // left to right, so text is painted where it is placed, and right-to-left
 // text keeps its own order.
+
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { category } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { createChart } from "../../src/dom/chart.ts";
 import { hydrateChart } from "../../src/dom/hydrate.ts";
+import { paintLines } from "../../src/draw/text-items.ts";
 import { prepareFonts } from "../../src/fonts.ts";
 import { area } from "../../src/marks/area.ts";
 import { custom } from "../../src/marks/custom.ts";
@@ -14,6 +17,7 @@ import { line } from "../../src/marks/line.ts";
 import { text } from "../../src/marks/text.ts";
 import { renderToSnapshot } from "../../src/render/snapshot.ts";
 import type { PlotRect } from "../../src/scene/scene.ts";
+import { boxOf, hover } from "./tooltips.ts";
 
 let page: HTMLDivElement;
 let host: HTMLDivElement;
@@ -97,6 +101,93 @@ function order(element: SVGTextElement): number[] {
   const indexes = Array.from({ length: element.getNumberOfChars() }, (_, i) => i);
   return indexes.sort((a, b) => element.getExtentOfChar(a).x - element.getExtentOfChar(b).x);
 }
+
+/** Where the dark ink of `box` of a canvas starts along x, and how tall it is in its left third and in its right. */
+function ink(canvas: HTMLCanvasElement, box: PlotRect): { start: number; ends: [number, number] } {
+  const [left, top, width, height] = [box.x, box.y, box.width, box.height].map(Math.round);
+  const { data } = canvas.getContext("2d")!.getImageData(left!, top!, width!, height!);
+  const columns = Array.from({ length: width! }, (_, x) => {
+    const rows = Array.from({ length: height! }, (_, y) => (y * width! + x) * 4).flatMap((i, y) =>
+      data[i + 3]! > 100 && data[i]! + data[i + 1]! + data[i + 2]! < 380 ? [y] : [],
+    );
+    return rows.length ? rows.at(-1)! - rows[0]! + 1 : 0;
+  });
+  const start = columns.findIndex(Boolean);
+  const end = columns.findLastIndex(Boolean);
+  const third = Math.floor((end - start) / 3);
+  return {
+    start: start + left!,
+    ends: [
+      Math.max(...columns.slice(start, start + third)),
+      Math.max(...columns.slice(end - third, end + 1)),
+    ],
+  };
+}
+
+describe("text in a right-to-left script", () => {
+  // Letters, then dots, which are low and end the text: on its left.
+  const TEXT = "שששש.......";
+
+  it("ends on its left, in SVG and on a canvas, and starts where it is placed", async () => {
+    page.dir = "ltr";
+    const chart = createChart(host, {
+      title: { text: TEXT, style: { fontSize: 24 } },
+      marks: [line(level, { x: "x", y: "low" })],
+    });
+    await chart.loading;
+    chart.render();
+    const title = [...host.querySelectorAll("svg text")].find((t) => t.textContent === TEXT)!;
+    const image = document.createElement("canvas");
+    const bitmap = await createImageBitmap(await chart.toPNG({ dpi: 96 }));
+    [image.width, image.height] = [bitmap.width, bitmap.height];
+    image.getContext("2d")!.drawImage(bitmap, 0, 0);
+    const svg = ink(image, {
+      x: 0,
+      y: 0,
+      width: 200,
+      height: Number(title.getAttribute("y")) + 12,
+    });
+    expect(svg.ends[0]).toBeLessThan(svg.ends[1] / 2);
+    expect(Math.abs(svg.start - Number(title.getAttribute("x")))).toBeLessThan(4);
+    // A canvas' text, as marks paint it there.
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d")!;
+    context.font = "24px sans-serif";
+    const style = { anchor: "start", fill: "#000", halo: undefined, lineHeight: 30 } as const;
+    paintLines(context, TEXT, 20, 40, style);
+    const drawn = ink(canvas, { x: 0, y: 0, width: 300, height: 60 });
+    expect(drawn.ends[0]).toBeLessThan(drawn.ends[1] / 2);
+    expect(Math.abs(drawn.start - 20)).toBeLessThan(4);
+    chart.destroy();
+  });
+
+  it("ends on its left in legends and tooltips, and keeps its place in them", async () => {
+    page.dir = "ltr";
+    const two = table({ x: [0, 1, 0, 1], y: [1, 1, 2, 2], k: category([TEXT, TEXT, "b", "b"]) });
+    const chart = createChart(host, { marks: [line(two, { x: "x", y: "y", color: "k" })] });
+    await chart.loading;
+    chart.render();
+    /** The first letter's left and the last dot's, in the element showing the text in `box`. */
+    const places = (box: Element) => {
+      const element = [...box.querySelectorAll("span")].find((e) => e.textContent === TEXT)!;
+      const at = (from: number) => {
+        const range = document.createRange();
+        range.setStart(element.firstChild!, from);
+        range.setEnd(element.firstChild!, from + 1);
+        return range.getBoundingClientRect().left;
+      };
+      return { first: at(0), last: at(TEXT.length - 1), box: element.getBoundingClientRect().left };
+    };
+    hover(chart, 0);
+    await expect.poll(() => boxOf(chart)?.textContent).toContain(TEXT);
+    for (const box of [chart.root.querySelector("button")!, boxOf(chart)!]) {
+      const { first, last, box: start } = places(box);
+      expect(last).toBeLessThan(first);
+      expect(last - start).toBeLessThan(2);
+    }
+    chart.destroy();
+  });
+});
 
 describe("charts on right-to-left pages", () => {
   it("paint SVG text where it is placed, live and in static SVG", async () => {

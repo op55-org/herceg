@@ -735,8 +735,12 @@ widest line.
   to their plots instead: their row is sized before the plots are.
 - **Direction.** SVG layers, static SVG, snapshots, the canvas, and the
   legend are `direction: ltr`, since an SVG or canvas otherwise takes the
-  page's direction and swaps `text-anchor` start and end. Right-to-left
-  text keeps its own order within a label.
+  page's direction and swaps `text-anchor` start and end. A line whose
+  first letter is of a right-to-left script (`directionOf`) reads from
+  the right within its place: `unicode-bidi: plaintext` in SVG and HTML,
+  which leaves anchors be, the canvas' `direction` with its text aligned
+  left or right, and isolating characters for resvg, which knows no other
+  way.
 - **Blocks.** Text placed at a point is a block (`anchorBlock` in
   `layout/block.ts`): aligned by `align` along its lines and
   `verticalAlign` across them, then turned about the point. Text marks,

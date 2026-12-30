@@ -29,7 +29,7 @@ export function ownContent(
   revision: () => number,
   pinned: () => boolean,
 ): () => void {
-  const { element } = tooltip;
+  const { element, reading } = tooltip;
   const document = element.ownerDocument;
   /**
    * What the box was last drawn for. What `render()` gave changes only as
@@ -80,7 +80,7 @@ export function ownContent(
       const header = document.createElement("div");
       styled(header, heading);
       // Line breaks in labels break the tooltip's lines too.
-      header.style.cssText = `color:${theme.muted};margin-bottom:2px;white-space:pre`;
+      header.style.cssText = `color:${theme.muted};margin-bottom:2px;white-space:pre${reading}`;
       element.append(header);
     }
     // A point's swatch is its series', and its label reads as its name; a field's is its value's.
@@ -99,7 +99,7 @@ export function ownContent(
       swatch.style.cssText = `width:8px;height:8px;border-radius:2px;background:${color ?? "none"};flex:none`;
       const label = document.createElement("span");
       label.textContent = name;
-      label.style.cssText = `flex:1;color:${field ? theme.muted : theme.text}${bold ? ";font-weight:600" : ""}`;
+      label.style.cssText = `flex:1;color:${field ? theme.muted : theme.text}${bold ? ";font-weight:600" : ""}${reading}`;
       if (runs) {
         // The content's runs in place of the name and value, each part in its style.
         label.textContent = "";
@@ -112,7 +112,7 @@ export function ownContent(
       const value = document.createElement(anchor ? "a" : "span");
       value.textContent = link?.text ?? text;
       value.hidden = value.textContent === "";
-      value.style.cssText = "font-weight:600;margin-left:12px;color:inherit";
+      value.style.cssText = `font-weight:600;margin-left:12px;color:inherit${reading}`;
       if (anchor) {
         // Its URL is http, https, mailto, or relative (fields/links.ts); it
         // opens beside the chart, which keeps its state, and knows nothing of it.

@@ -530,8 +530,10 @@ chart.to_png(fonts=fonts, dpi=192)
 - Fonts are export options, never part of a spec, and are not loaded from
   CSS, installed fonts, or URLs. Their bytes are read, not copied, so they
   must not change afterward.
-- Right-to-left pages: charts draw text left to right as they lay it out;
-  right-to-left text keeps its own order.
+- Right-to-left scripts: titles, labels, legends, and tooltips read in the
+  direction of their first letter, line by line, in SVG and images as on
+  the page. Charts themselves are laid out left to right, on right-to-left
+  pages too.
 - PDF pages are white paper: dark themes need a background color. Colors
   must be hex, `rgb()`, `hsl()`, or CSS names. Readers that ignore
   replacement text (macOS Preview) read halos of labels twice.

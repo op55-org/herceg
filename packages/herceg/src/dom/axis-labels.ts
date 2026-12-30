@@ -166,7 +166,7 @@ export class CrosshairLabels {
       this.#boxes.push(box);
     }
     const boxHeight = Math.round(theme.fontSize * 1.25) + 4;
-    const look = `position:absolute;left:0;top:0;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:${boxHeight}px;line-height:${boxHeight}px;padding:0 ${PAD}px;border-radius:3px;font:${theme.fontSize}px ${theme.font};background:${theme.text};color:${surface}`;
+    const look = `unicode-bidi:plaintext;position:absolute;left:0;top:0;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:${boxHeight}px;line-height:${boxHeight}px;padding:0 ${PAD}px;border-radius:3px;font:${theme.fontSize}px ${theme.font};background:${theme.text};color:${surface}`;
     const inside = (y: number) => Math.max(0, Math.min(y, height - boxHeight));
     this.#boxes.forEach((box, i) => {
       const label = labels[i];

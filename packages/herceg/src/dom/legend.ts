@@ -265,7 +265,7 @@ function show(
     swatch.append(svg);
   }
   // Lines a line height apart, as static output draws them.
-  label.style.cssText = `${box};white-space:pre-line;line-height:${paint.lineHeight}px`;
+  label.style.cssText = `${box};unicode-bidi:plaintext;white-space:pre-line;line-height:${paint.lineHeight}px`;
   text.textContent = item.label;
   if (text !== label) text.style.cssText = ink;
   else if (ink) label.style.cssText += `;${ink}`;

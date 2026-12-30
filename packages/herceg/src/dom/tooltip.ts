@@ -51,6 +51,8 @@ export function headingSaid(inspection: Inspection): string {
  */
 export class Tooltip {
   readonly element: HTMLDivElement;
+  /** Styles its texts: each reads in the direction of its first letter, and starts where the others do. */
+  readonly reading = ";unicode-bidi:plaintext;text-align:match-parent";
   /** The theme the box and its rows are styled with, and each row's swatch color. */
   #theme: Theme | undefined;
   #colors: string[] = [];
@@ -100,7 +102,7 @@ export class Tooltip {
     if (!header) {
       header = document.createElement("div");
       // Line breaks in labels break the tooltip's lines too.
-      header.style.cssText = `color:${theme.muted};margin-bottom:2px;white-space:pre`;
+      header.style.cssText = `color:${theme.muted};margin-bottom:2px;white-space:pre${this.reading}`;
       element.append(header);
     }
     // A heading's runs are their text alone, until what draws their styles loads.
@@ -118,9 +120,9 @@ export class Tooltip {
         const swatch = document.createElement("span");
         swatch.style.cssText = "width:8px;height:8px;border-radius:2px;flex:none";
         const label = document.createElement("span");
-        label.style.flex = "1";
+        label.style.cssText = `flex:1${this.reading}`;
         const value = document.createElement("span");
-        value.style.cssText = "font-weight:600;margin-left:12px";
+        value.style.cssText = `font-weight:600;margin-left:12px${this.reading}`;
         row.append(swatch, label, value);
         element.append(row);
       }

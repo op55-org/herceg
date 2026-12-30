@@ -1,8 +1,8 @@
 import type { Drawing, PathShape, ShapesGeometry, TextShape } from "../scene/scene.ts";
-import { dashAttribute, escapeXml, n } from "./markup.ts";
+import { dashAttribute, directionOf, escapeXml, n } from "./markup.ts";
 import { textElement } from "./text.ts";
 
-const ALIGN = { start: "start", middle: "center", end: "end" } as const;
+const ALIGN = { start: "left", middle: "center", end: "right" } as const;
 
 /**
  * Distance from a text's middle to its alphabetic baseline, in font sizes.
@@ -76,6 +76,7 @@ export const shapesDrawing: Drawing<ShapesGeometry> = {
         context.fillStyle = shape.fill;
         const { lines, first, height } = shapeLines(shape, mark.fontSize);
         lines.forEach((line, i) => {
+          context.direction = directionOf(line);
           context.fillText(line, shape.x, first + i * height + baseline);
         });
         continue;

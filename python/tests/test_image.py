@@ -184,6 +184,21 @@ def test_text_is_drawn_in_the_fonts_it_was_measured_with():
     assert ink(96) < drawn - 40
 
 
+def test_right_to_left_text_is_isolated_for_resvg_which_reads_all_left_to_right(monkeypatch):
+    drawn = []
+    draw = resvg_py.svg_to_bytes
+
+    def svg_to_bytes(svg_string, **options):
+        drawn.append(svg_string)
+        return draw(svg_string=svg_string, **options)
+
+    monkeypatch.setattr(resvg_py, "svg_to_bytes", svg_to_bytes)
+    title = "\u05e9\u05dc\u05d5\u05dd (1)!"
+    hg.Chart(DATA, title=title, width=400, height=200).line(x="t", y="v").to_png()
+    assert f">\u2068{title}\u2069</text>" in drawn[0]
+    assert drawn[0].count("\u2068") == 1
+
+
 def test_settings_are_refused_where_they_are_wrong():
     item = chart()
     with pytest.raises(hg.ChartError) as raised:

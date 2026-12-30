@@ -1,7 +1,7 @@
 import type { TextItem } from "../scene/scene.ts";
 import type { ResolvedHalo } from "../style/style.ts";
 import type { Theme } from "../theme.ts";
-import { escapeXml, n, rectMarkup } from "./markup.ts";
+import { directionOf, escapeXml, n, rectMarkup } from "./markup.ts";
 
 /** SVG attributes of a halo, drawn under the text's fill. */
 export function haloAttributes(halo: ResolvedHalo): string {
@@ -12,7 +12,8 @@ export function haloAttributes(halo: ResolvedHalo): string {
  * An SVG text element with `attributes`: a line each as "\n" breaks
  * `text`, the first at (x, y) and each `lineHeight` below the last. WebKit
  * does not pass a text's `dominant-baseline` on to its lines, so lines
- * name the `baseline` again.
+ * name the `baseline` again. Each line reads in the direction of its first
+ * letter; which end of it is at `x` stays (`direction` would swap them).
  */
 export function textElement(
   text: string,
@@ -24,12 +25,14 @@ export function textElement(
 ): string {
   const at = (line: number) => ` x="${n(x)}" y="${n(y + line * lineHeight)}"`;
   const base = baseline === "alphabetic" ? "" : ` dominant-baseline="${baseline}"`;
+  const reading = (line: string) =>
+    directionOf(line) === "rtl" ? ' unicode-bidi="plaintext"' : "";
   // Lines placed whole, so empty ones keep their room.
-  return `<text${at(0)}${attributes}>${
+  return `<text${at(0)}${attributes}${reading(text)}>${
     text.includes("\n")
       ? text
           .split("\n")
-          .map((line, i) => `<tspan${at(i)}${base}>${escapeXml(line)}</tspan>`)
+          .map((line, i) => `<tspan${at(i)}${base}${reading(line)}>${escapeXml(line)}</tspan>`)
           .join("")
       : escapeXml(text)
   }</text>`;

@@ -2,6 +2,7 @@ import { shiftInside } from "../layout/placer.ts";
 import type { Drawing, Rect, RuleGeometry } from "../scene/scene.ts";
 import { cssFont } from "../style/style.ts";
 import { dashAttribute, escapeXml, n } from "./markup.ts";
+import { textElement } from "./text.ts";
 import { paintLines } from "./text-items.ts";
 
 /**
@@ -84,7 +85,8 @@ export const ruleDrawing: Drawing<RuleGeometry> & {
     let out = `<line x1="${n(rule.x1)}" y1="${n(rule.y1)}" x2="${n(rule.x2)}" y2="${n(rule.y2)}" stroke="${escapeXml(rule.stroke)}" stroke-width="${rule.strokeWidth}"${dashAttribute(rule.dash)}${opacity}/>`;
     if (rule.label) {
       const { x, y, anchor } = ruleLabel(rule, theme.fontSize);
-      out += `<text x="${n(x)}" y="${n(y)}" text-anchor="${anchor}" fill="${escapeXml(theme.muted)}">${escapeXml(rule.label)}</text>`;
+      const style = ` text-anchor="${anchor}" fill="${escapeXml(theme.muted)}"`;
+      out += textElement(rule.label, x, y, theme.style.text.lineHeight, style);
     }
     return out;
   },

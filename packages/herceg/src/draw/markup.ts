@@ -13,6 +13,16 @@ export function n(value: number): string {
     : String(tenths / 10);
 }
 
+/**
+ * The direction a line of text reads in, its first letter's: from the right
+ * where that is of a script that does (Hebrew, Arabic and its neighbors, Adlam).
+ */
+export function directionOf(line: string): "ltr" | "rtl" {
+  return /^\P{L}*(?=\p{L})[\u0590-\u08ff\ufb1d-\ufefc\u{1e900}-\u{1e95f}]/u.test(line)
+    ? "rtl"
+    : "ltr";
+}
+
 // Characters XML 1.0 forbids, even as character references. In Unicode
 // mode the surrogate range matches only unpaired halves.
 export function escapeXml(text: string): string {
