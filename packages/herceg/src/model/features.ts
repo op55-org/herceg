@@ -605,7 +605,7 @@ export function readsColor(value: string): boolean {
 }
 
 /** Whether the page's browser reads `value` as a color ("tomato"); false in static output. */
-function cssColor(value: string): boolean {
+export function cssColor(value: string): boolean {
   return !!globalThis.CSS?.supports("color", value);
 }
 

@@ -6,7 +6,13 @@ import type { ChartFields, ShownField } from "../fields/chart.ts";
 import type { DisplayTones } from "../fields/colors.ts";
 import type { Breaks } from "../lod/m4.ts";
 import { clearDomain } from "../model/clearance.ts";
-import type { PointChannel, PointChannels, PointLooks } from "../model/features.ts";
+import {
+  cssColor,
+  type PointChannel,
+  type PointChannels,
+  type PointLooks,
+  readsColor,
+} from "../model/features.ts";
 import type { LegendPart } from "../model/legend.ts";
 import type { Nearest } from "../model/nearest.ts";
 import type { MarkAxis } from "../options/mark-axis.ts";
@@ -1394,10 +1400,10 @@ function pointChannels(spec: Frozen<PointSpec>, table: Table, series: string | u
           );
         return { given };
       }
-      // A color, not a field: hex, rgb(), hsl(), and var() drawn as they are; names (and
-      // what is neither, which it refuses) the feature compiler reads, as on lines.
+      // A color, not a field: drawn as it is, but what is neither, which the
+      // feature compiler refuses, as on lines.
       if (name === "color" && !table.has(given))
-        return /^(#|rgb|hsl|var\()/.test(given)
+        return readsColor(given)
           ? { given, paint: given }
           : { given, compiled: { spec: { value: given }, path } };
       if (name === "symbol" && !table.has(given))
@@ -1407,7 +1413,7 @@ function pointChannels(spec: Frozen<PointSpec>, table: Table, series: string | u
       requireField(table, given, numbers ? NUMERIC : ANY_KIND, `point ${path}`);
       // A field named as a color the feature compiler refuses, as on lines,
       // whether or not a chart on the page loaded it.
-      if (name === "color" && globalThis.CSS?.supports("color", given))
+      if (name === "color" && cssColor(given))
         return { given, compiled: { spec: { field: given }, path } };
       if (table.kind(given) !== "category") return { given, own: given };
       // The series field colors series, as the chart does.

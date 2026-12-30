@@ -87,6 +87,18 @@ describe("a chart's first code", () => {
     },
   );
 
+  it("draws points in a color the browser names as the feature compiler does", () => {
+    pageReading("tomato");
+    const first = drawn({ marks: [point(sales, { x, y, color: "tomato" })] });
+    expect(first.lacks).toEqual([false, false, false, false]);
+    const whole = [point(sales, { x, y, color: { value: "tomato" } })];
+    expect(drawn({ marks: whole }).lacks[1]).toBe(true);
+    expect(first.shown).toEqual(drawn({ marks: whole }, staticCompilers()).shown);
+    // What is neither a color nor a field loads what refuses it.
+    for (const color of ["tomatoe", "#oops"] as unknown as "tomato"[])
+      expect(drawn({ marks: [point(sales, { x, y, color })] }).lacks[1]).toBe(true);
+  });
+
   it.each<[string, ChartConfig]>([
     ["ticks", { y: { format: money }, marks: [line(sales, { x, y })] }],
     ["ticks that round alike", { y: { format: { number: "~s" }, domain: [0, 3] }, marks: [] }],
