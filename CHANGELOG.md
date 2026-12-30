@@ -129,7 +129,9 @@ as a portable JSON spec. Custom drawing code stays in the application.
 - **Grids.** [Virtualized rows, grouping, totals, pivots, sorting,
   selection, and CSV export](docs/guide/grids.md). Read expanded groups,
   customize [messages](docs/guide/grids.md#messages), or hide group
-  checkboxes while keeping accessible selection counts.
+  checkboxes while keeping accessible selection counts. In
+  [right-to-left pages](docs/guide/grids.md#right-to-left-pages) columns
+  keep their order and each cell reads in its own direction.
   [Remote grids](docs/guide/grids.md#remote-grids) support named
   aggregates, calendar buckets, numeric bins, source-defined text order
   and equality, exact decimal digits, estimated lengths, refused windows,

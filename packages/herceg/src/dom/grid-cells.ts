@@ -228,6 +228,7 @@ ${G} .hg-link:not([href]){color:inherit;text-decoration:none}
 ${G} .hg-link:focus{outline:none}
 ${G} [data-held]:focus-within{outline:2px solid var(--hg-accent);outline-offset:-2px}
 ${G} .hg-host{height:100%}
+${G} .hg-host:dir(rtl){unicode-bidi:plaintext}
 ${G} .hg-host[hidden]{display:block;visibility:hidden}
 @media (forced-colors:active){${G} [data-held]:focus-within{outline-color:CanvasText}}`;
 

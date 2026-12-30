@@ -482,7 +482,8 @@ export function symbolCell(options: SymbolCellOptions = {}): GridCell<CellFieldK
           );
       },
       css: `${G} .hg-symbol{vertical-align:middle;overflow:visible;fill:var(--hg-symbol-color,var(--hg-accent))}
-${G} [data-cell=symbol] .hg-symbol{margin-inline-end:6px}`,
+${G} [data-cell=symbol] .hg-symbol{margin-inline-end:6px}
+${G} [data-cell=symbol]:dir(rtl) .hg-symbol{margin-inline:6px}`,
       mount(element) {
         const svg = svgNode(element, "svg", "hg-symbol");
         svg.setAttribute("aria-hidden", "true");

@@ -265,6 +265,26 @@ model.setColumns(JSON.parse(localStorage.layout));
   grid too narrow for them, pinned columns scroll with the others until it
   widens.
 
+### Right-to-left pages
+
+In a page, or a part of one, with `dir="rtl"`, a grid's columns still run
+left to right, as a chart's axis does: the first column is the leftmost,
+`"left"` and `"right"` are the left and the right for pins, menus, and
+keys, and the grid opens at its left end. To have the first column at the
+right, give the columns in the opposite order. The text follows the page:
+
+- Text and headers start at the right. Each cell reads in the direction of
+  its first letters, as HTML's `dir="auto"` does, so Arabic, Hebrew, and
+  English each keep their punctuation in place. A cell without letters
+  reads left to right: a minus sign stays before its number.
+- Columns aligned to the end, as numbers are, stay at the right too, where
+  their digits line up.
+- The first column of a [grouped grid](#grouped-rows) reads as the page
+  does, its toggles and indents from the right.
+
+The grid follows the `dir` attribute, not a `direction` set by CSS alone,
+which leaves its text left to right.
+
 ## Headings
 
 A column's `heading` puts headers over it, from the top: adjacent shown
@@ -2493,6 +2513,9 @@ cells.
 - Only mounted rows are in the DOM, so text selection, the browser's find,
   and screen readers reach only those. Grids have not been tried with
   screen readers themselves.
+- In [right-to-left pages](#right-to-left-pages), left-to-right text too
+  long for its cell is cut without an ellipsis in Firefox, and in Safari
+  loses its first letters.
 - Firefox drops the levels of grouped rows (it ignores `aria-level` in
   grids that number their rows).
 - Grids are not part of the portable spec, so Python and payloads do not

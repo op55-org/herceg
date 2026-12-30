@@ -22,6 +22,8 @@ import { COARSE, TOUCH_SIZE } from "./control-size.ts";
 const G = ".herceg-grid";
 /** The cells of `row`: its children, and those of what holds its pinned cells at an edge. */
 const cellsOf = (row: string) => `${G} :is(${row},${row}>.hg-held)>`;
+/** Elements in a page, or a part of one, written right to left (`dir`), weighing nothing in the cascade. */
+const RTL = ":where(:dir(rtl))";
 
 /** `color` over `under` (channels from 0 to 1: the surface's by default), opaque. */
 const over = (
@@ -57,13 +59,18 @@ const SELECTED = 0.16;
 // Cells and headers start at their start, spaced and cased as written, whatever the page gives text.
 // What holds a row's pinned cells (`hg-held`) lays nothing out in Firefox, whose cells stick one by
 // one: it gives screen readers every sticky element, between the row and its cells, whatever its role.
+// Columns run left to right in every page, as the charts' axes do: "left" is the left for pins, keys,
+// and offsets alike. In a page written right to left text starts at the right, each cell's in the
+// direction of its own first letters (`plaintext`: numbers have none, and read left to right). Cells
+// aligned to the end stay at the right, where digits line up. The first cells of grouped rows read as
+// the page does: WebKit puts a `plaintext` line's indent on the side its own direction starts at.
 export const GRID_CSS = `
 ${G}{position:relative;text-align:start;letter-spacing:normal;word-spacing:normal;text-transform:none;font-family:var(--hg-font);font-size:var(--hg-size);color:var(--hg-text);background:var(--hg-background)}
-${G} .hg-scroller{position:absolute;inset:0;overflow:auto;overflow-anchor:none;scroll-behavior:auto;outline-offset:-2px}
+${G} .hg-scroller{direction:ltr;position:absolute;inset:0;overflow:auto;overflow-anchor:none;scroll-behavior:auto;outline-offset:-2px}
 ${G} .hg-scroller:focus-visible{outline:2px solid var(--hg-accent)}
 ${G} .hg-header{position:sticky;top:0;z-index:2;width:max-content;min-width:100%;background:var(--hg-surface)}
 ${G} .hg-header [role=row]{position:relative;display:flex;height:var(--hg-header-height);box-sizing:border-box;border-bottom:1px solid var(--hg-rule)}
-${G} .hg-band [role=columnheader]{border-inline-start:1px solid var(--hg-line)}
+${G} .hg-band [role=columnheader]{border-left:1px solid var(--hg-line)}
 ${G} .hg-body{position:relative;isolation:isolate;overflow:clip}
 ${G} .hg-footer{position:sticky;bottom:0;z-index:2;width:max-content;min-width:100%;background:var(--hg-surface)}
 ${G} .hg-totals{position:relative;display:flex;height:var(--hg-row-height);box-sizing:border-box;border-top:1px solid var(--hg-rule);font-weight:600}
@@ -71,7 +78,10 @@ ${G} .hg-body [role=row]{position:absolute;display:flex;left:0;top:0;height:var(
 ${G} [role=gridcell],${G} [role=columnheader]{position:absolute;top:0;height:100%;box-sizing:border-box;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 ${G} [role=gridcell]{line-height:calc(var(--hg-row-height) - 1px)}
 ${G} [role=columnheader]{line-height:calc(var(--hg-header-height) - 1px);color:var(--hg-muted);font-weight:600;user-select:none;cursor:default}
+${G} :is([role=gridcell],[role=columnheader])${RTL}{direction:rtl;unicode-bidi:plaintext;text-align:right}
+${G} :is(.hg-title,.hg-keys)${RTL}{unicode-bidi:plaintext}
 ${G} [data-align=end]{text-align:end;font-variant-numeric:tabular-nums}
+${G} [data-align=end]:dir(rtl){direction:ltr;text-align:right}
 ${G} [data-align=center]{text-align:center}
 ${G} .hg-head{display:flex}
 ${G} .hg-title{min-width:0;overflow:clip;text-overflow:ellipsis}
@@ -113,20 +123,23 @@ ${G}[data-dragging=move] .hg-scroller{cursor:grabbing}
 ${G} [data-moving]{opacity:0.5}
 ${G} .hg-drop{position:absolute;top:0;z-index:3;width:2px;height:calc(var(--hg-header-height)*var(--hg-header-rows,1));background:var(--hg-accent);pointer-events:none}
 ${G} .hg-menu{position:absolute;z-index:3;box-sizing:border-box;min-width:200px;overflow:auto;padding:4px 0;font-weight:400;color:var(--hg-text);background:var(--hg-surface);border:1px solid var(--hg-rule);border-radius:4px;box-shadow:0 4px 16px rgb(0 0 0 / 0.2)}
-${G} .hg-menu [role^=menuitem]{position:relative;display:flex;gap:24px;padding:4px 12px 4px 28px;line-height:20px;white-space:nowrap;cursor:pointer}
+${G} .hg-menu [role^=menuitem]{position:relative;display:flex;gap:24px;padding:4px 12px;padding-inline-start:28px;line-height:20px;white-space:nowrap;cursor:pointer}
 ${G} .hg-menu [role^=menuitem]:focus{outline:2px solid var(--hg-accent);outline-offset:-2px;background:var(--hg-selected)}
-${G} .hg-menu [aria-checked=true]::before{content:"\\2713" / "";position:absolute;left:10px}
+${G} .hg-menu [aria-checked=true]::before{content:"\\2713" / "";position:absolute;inset-inline-start:10px}
 ${G} .hg-menu [aria-disabled=true]{color:var(--hg-muted);cursor:default}
-${G} .hg-keys{margin-left:auto;color:var(--hg-muted)}
+${G} .hg-keys{margin-inline-start:auto;color:var(--hg-muted)}
 ${G} .hg-menu [role=separator]{height:1px;margin:4px 0;background:var(--hg-rule)}
 ${G} .hg-menu-title{padding:4px 12px;color:var(--hg-muted);font-size:0.85em}
 ${G} .hg-body [aria-expanded]{font-weight:600}
 ${cellsOf(".hg-body [aria-expanded]")}[aria-colindex="1"]{text-align:start;padding-inline-start:calc(8px + var(--hg-indent) * (1em + 6px))}
 ${cellsOf(".hg-body [aria-level]:not([aria-expanded])")}[aria-colindex="1"]{padding-inline-start:calc(34px + 1em + var(--hg-indent) * (1em + 6px))}
+${cellsOf(".hg-body [aria-level]")}[aria-colindex="1"]${RTL}{unicode-bidi:normal}
+${cellsOf(".hg-body [aria-expanded]")}[aria-colindex="1"]${RTL}{direction:rtl}
 ${G} .hg-controls{display:inline-flex;align-items:center;gap:6px;height:100%;margin-inline-end:6px;vertical-align:top}
 ${G} .hg-toggle{width:1em;text-align:center;cursor:pointer;color:var(--hg-muted)}
 ${G} .hg-toggle::before{content:"\\25B8"}
 ${G} [aria-expanded=true] .hg-toggle::before{content:"\\25BE"}
+${G} .hg-toggle${RTL}{scale:-1 1}
 ${G} .hg-check{width:12px;height:12px;box-sizing:border-box;border:1px solid var(--hg-muted);border-radius:2px;cursor:pointer}
 ${G} .hg-check[aria-checked=true]{background:var(--hg-accent);border-color:var(--hg-accent)}
 ${G} .hg-check[aria-checked=mixed]{background:linear-gradient(var(--hg-accent),var(--hg-accent)) center/6px 2px no-repeat}

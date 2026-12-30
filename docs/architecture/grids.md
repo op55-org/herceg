@@ -271,6 +271,11 @@ row and a spacer as tall as the rows.
   one element with its cells in display order and logical `aria-colindex`.
   A 1200 × 600 grid of 100k rows by 20 columns mounts 588 cells in 42 rows
   with or without three pinned columns.
+- **Right-to-left pages** (`dir`) change the stylesheet alone: the
+  scroller is `direction: ltr` everywhere, so offsets, `scrollLeft`, pins,
+  keys, and drags mean one thing, and cells under `:dir(rtl)` take the
+  page's direction with `unicode-bidi: plaintext`. The model knows no
+  direction.
 - **Header gestures** (`dom/grid-columns.ts`): a press moving more than
   4 px drags, with the pointer captured; resizes apply once a frame, moves
   commit on release, Escape restores. Touches on headers scroll. The column
