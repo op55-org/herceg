@@ -1208,10 +1208,9 @@ export function compiledAxes(
       const paint = baseLabel(kit, axis, state.styles, i);
       const gap = axis.home ? state.xGap(i) : kit.tickLabelGap(paint.size);
       const most = roomIn(axis, i)?.max ?? Number.POSITIVE_INFINITY;
-      const asked = labels.inside || labels.rotation !== undefined || labels.overlap !== undefined;
       return {
         paint,
-        most: asked ? 0 : most - firstRow(labels, gap, axis.layers) - past(kit, paint),
+        most: laidOwn(labels) ? 0 : most - firstRow(labels, gap, axis.layers) - past(kit, paint),
         above: axis.above,
       };
     },
@@ -1551,6 +1550,11 @@ function placedLayers(
   return placed;
 }
 
+/** Whether an x axis' `labels` say how they lie; category names otherwise lie as the model arranges them. */
+function laidOwn(labels: TickLabelsSpec): boolean {
+  return !!labels.inside || labels.rotation !== undefined || labels.overlap !== undefined;
+}
+
 /** How category names are shortened: to `most` pixels, whole or line by line as a room shortens labels (`fitLines`). */
 interface NamesFit {
   readonly most: number;
@@ -1560,12 +1564,13 @@ interface NamesFit {
 }
 
 /**
- * How category names along y are shortened in `room`, their text in
- * `label`: to a `share` of the chart's width, which spares the plot, or
- * all of a wider room the axis takes anyway (its least), unless they give
- * way there (`ListedAxis.crowded`). Where they may grow past that to the
- * room's most, they are only as short as it makes them (`grows`); inside the
- * plot, where they take no room, they are whole with an overlap policy given.
+ * How category names are shortened: along x, line by line to a `share` of
+ * the plot's width; along y, in `room`, their text in `label`, to a share of
+ * the chart's, which spares the plot, or all of a wider room the axis takes
+ * anyway (its least), unless they give way there (`ListedAxis.crowded`).
+ * Where they may grow past that to the room's most, they are only as short
+ * as it makes them (`grows`); inside the plot, where they take no room, they
+ * are whole with an overlap policy given.
  */
 function namesFit(
   kit: GuideKit,
@@ -1575,6 +1580,7 @@ function namesFit(
   share: number,
 ): NamesFit | undefined {
   const { labels } = axis.layers[0]!;
+  if (axis.across) return labels && laidOwn(labels) ? undefined : { most: share, lines: true };
   const spared = { most: share, lines: false };
   if (!labels) return spared;
   if (labels.inside) return labels.overlap ? undefined : spared;
@@ -1718,7 +1724,8 @@ export function layered(
     // turned or kept-apart ones chosen among all.
     const categories = !!plan && !plan.context && layer.id === "major";
     // An x axis writes them as the model arranged them, unless its labels' settings say how they lie.
-    const arranged = categories && plan.angle !== undefined;
+    const laid = !!labels && axis.across && laidOwn(labels);
+    const arranged = categories && plan.angle !== undefined && !laid;
     const names = categories && !arranged && plan.texts;
     if (plan) {
       const own =
@@ -1739,7 +1746,7 @@ export function layered(
         const written = namesOf(kit, plan, axis.names, label.css, measure);
         const all = labels && (labels.rotation !== undefined || labels.overlap !== undefined);
         const meet =
-          all || axis.across
+          all || (axis.across && !laid)
             ? undefined
             : meetsAs(kit, axis, layer, label, measure, { at: 0, within });
         // Each is written once, to find whether it meets another and as it is drawn.

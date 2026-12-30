@@ -66,8 +66,9 @@ export interface AxisPlan {
   texts?: readonly string[] | undefined;
   /**
    * The fewest bands its labels are apart, for a line each (labels of
-   * several lines may stand further apart), and the most pixels those of a
-   * y band axis take, a share of the chart's width.
+   * several lines may stand further apart), and the most pixels its names
+   * take: a share of the chart's width along y, and along x, where some are
+   * left out, of the plot's.
    */
   every?: number | undefined;
   most?: number | undefined;

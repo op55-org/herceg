@@ -756,9 +756,11 @@ fits, whatever the chart's width:
 Turned names longer than 30% of the chart's height (48 px at least) are
 shortened with an ellipsis. Names are left out only where bands are narrower
 than a line of text: then every second is written, turned. Where that is not
-enough, or where as many fit flat, names are flat, as many as fit. They also
-stay flat, some left out, where the chart is too low to leave its plots 48 px
-beside turned ones. Tooltips and the keyboard read every name whole.
+enough, or where as many fit flat, names are flat, as many as fit; long ones,
+over 30% of the plot's width, stay turned instead, as many as fit. Names are
+also flat, some left out and long ones shortened to that width, where the
+chart is too low to leave its plots 48 px beside turned ones. Tooltips and
+the keyboard read every name whole.
 
 Panels sharing the axis write its names alike, and a live chart goes back to
 an earlier way only once names fit it with some room to spare. An axis whose

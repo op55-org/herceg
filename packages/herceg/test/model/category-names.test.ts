@@ -100,6 +100,34 @@ describe("category names along x", () => {
           }
   });
 
+  it("are turned or shortened, never cut at the chart's edge, where few long ones would fit", () => {
+    const long = Array.from({ length: 40 }, (_, i) => `Household and garden equipment ${i}`);
+    const listed = { guides: [axis({ scale: "x", labels: { gap: 5 } })] };
+    const drawn = (height: number, own = {}) => {
+      const { scene } = build({ ...chart(long), ...own }, 343, height);
+      const items = across(scene).items.filter((item): item is TextItem => item.type === "text");
+      const starts = items.map((item) => textBox(item, { measure: estimateText }).x);
+      expect(Math.min(...starts)).toBeGreaterThan(0);
+      return [items[0]!.angle, items.length];
+    };
+    // Every third, then too low a chart for turned ones.
+    for (const own of [{}, listed]) {
+      expect(drawn(260, own)).toEqual([-90, 14]);
+      expect(drawn(90, own)).toEqual([0, 4]);
+    }
+    // Beside such an axis, another whose labels say how they lie does as they say.
+    const second = (labels: object) => {
+      const top = axis({ scale: "x", place: { side: "top" }, labels });
+      const { scene } = build({ ...chart(long), guides: [axis({ scale: "x" }), top] }, 343, 260);
+      const { items } = scene.panels[0]!.axes.find(({ side }) => side === "top")!;
+      const labelled = items.filter((item): item is TextItem => item.type === "text");
+      return [labelled[0]!.angle, labelled.filter(({ text }) => text).length, labelled[0]!.text];
+    };
+    expect(second({ rotation: 0 })).toEqual([0, 40, long[0]]);
+    for (const labels of [{ overlap: "hide" }, { inside: true }])
+      expect(second(labels)).toEqual([0, 1, long[0]]);
+  });
+
   it("keep their way while a live chart's width moves a little", () => {
     for (const list of [SHOP, DEPARTMENTS]) {
       const { model } = build(chart(list), 800);
