@@ -86,7 +86,7 @@ import type {
   VisibilityState,
 } from "../spec/state.ts";
 import { STATE_OPTIONS } from "../spec/state-options.ts";
-import { surface, themeReadsPage } from "../theme.ts";
+import { surface, type ThemeEnvironment, themeReadsPage } from "../theme.ts";
 import type { Camera } from "../three/camera.ts";
 import type { AdoptedChart } from "./adopt.ts";
 import type { AnchorHost, Anchors } from "./anchors.ts";
@@ -736,7 +736,7 @@ export class MountedChart implements Chart, ExportsScene {
   readonly #seen = new WeakMap<RowView, number>();
   #leaveSync: (() => void) | undefined;
   #unwatchPage: (() => void) | undefined;
-  /** The page changed since its theme was last read; read again on the next frame. */
+  /** The page changed since its theme was last read, or the chart was not in it yet; read again on the next frame there. */
   #pageChanged = false;
   /** Settles `ready`: with the first frame drawn, its failure, or destruction. */
   #settleReady: [() => void, (error: ChartError | DOMException) => void] | undefined;
@@ -2078,12 +2078,14 @@ export class MountedChart implements Chart, ExportsScene {
     // An export's caption reads what its marks left out now, as its report
     // does, and says it leaves its layers out (a street map's tiles).
     const live = this.#model.liveLayers;
+    this.#model.exporting = true;
     this.#model.captionHold = 0;
     this.#model.liveLayers = undefined;
     try {
       const measure = this.#measure();
       return use(this.#sceneOf(measure, false), this.#model, measure, this.#revision);
     } finally {
+      this.#model.exporting = false;
       this.#model.captionHold = 1000;
       this.#model.liveLayers = live;
       // Listeners hear of the frame once the export is made (or failed):
@@ -2251,9 +2253,11 @@ export class MountedChart implements Chart, ExportsScene {
       this.#alignAsked = false;
       if (this.#aligned?.moves(this.#model.aligned)) this.#dirty = true;
     }
-    if (this.#pageChanged) {
+    if (this.#pageChanged && this.#container.isConnected) {
       this.#pageChanged = false;
-      if (readPage(this.#container, (page) => this.#model.refreshTheme(page))) {
+      this.#followPage();
+      const read = (page: ThemeEnvironment) => this.#model.refreshTheme(page);
+      if (readPage(this.#container, read, this.#printing)) {
         // New fonts or sizes need margins planned for them: show the new view at once.
         this.#animation?.settle();
         this.#dirty = true;
@@ -2625,6 +2629,8 @@ export class MountedChart implements Chart, ExportsScene {
     const visible = inView && (print || !this.#covered);
     // Its points are left out.
     if (print && this.#late) this.#dirty = true;
+    // Paper is read as a page of its own.
+    if (print !== this.#printing && this.#unwatchPage) this.#pageChanged = true;
     this.#printing = print;
     this.#scheduled.visible = visible;
     // Replan the current view before resuming any pending tile loads.
@@ -2901,16 +2907,16 @@ export class MountedChart implements Chart, ExportsScene {
    * marks', its scales') may change with it; reads it again then.
    */
   #followPage(): void {
-    const follows = themeReadsPage(this.#options.theme) || this.#model.readsPage;
-    if (follows && !this.#unwatchPage) {
-      this.#unwatchPage = watchPage(this.#container.ownerDocument, () => {
+    // Anew each time: the chart may have moved to another place of the page.
+    this.#unwatchPage?.();
+    this.#unwatchPage = undefined;
+    if (!themeReadsPage(this.#options.theme) && !this.#model.readsPage) return;
+    if (!this.#container.isConnected) this.#pageChanged = true;
+    else
+      this.#unwatchPage = watchPage(this.#container, () => {
         this.#pageChanged = true;
         schedule(this.#scheduled);
       });
-    } else if (!follows && this.#unwatchPage) {
-      this.#unwatchPage();
-      this.#unwatchPage = undefined;
-    }
   }
 
   /** Measures the container and caches the size where the observer keeps it current. */

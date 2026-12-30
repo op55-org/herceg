@@ -438,6 +438,8 @@ describe("the interaction controller", () => {
     let attach = (_: typeof module) => {};
     forgetInteraction(() => new Promise((resolve) => (attach = resolve)));
     const chart = createChart(host, {
+      // A surface of its own: drags off the page behind a chart, Firefox sends where they started.
+      theme: "light",
       marks: [line(data(), { x: "t", y: "v" }), rule({ id: "limit", y: 30, drag: true })],
     });
     chart.render();

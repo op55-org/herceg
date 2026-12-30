@@ -159,9 +159,9 @@ ${cellsOf("[role=row]")}[data-pin][data-look]{background:Canvas}
 ${cellsOf("[data-selection=all]")}[data-pin][data-look]{background:Highlight}
 }`;
 
-/** What cells are drawn over: the theme's background, or where it is transparent its tooltips' fill. */
-function surfaceOf({ tokens, roles }: ResolvedTokens): string {
-  return tokens.background === "transparent" ? roles.tooltip.fill : tokens.background;
+/** What cells are drawn over: the theme's background, or the page's where that is transparent. */
+function surfaceOf({ tokens, roles, behind }: ResolvedTokens): string {
+  return tokens.background === "transparent" ? (behind ?? roles.tooltip.fill) : tokens.background;
 }
 
 /**

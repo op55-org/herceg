@@ -1208,8 +1208,8 @@ export class ChartModel {
   refreshTheme(page: ThemeEnvironment): boolean {
     const theme = resolveTheme(this.#config.theme, page);
     const readings = this.#readings.again(page);
-    if (JSON.stringify(theme) === JSON.stringify(this.#theme) && readings === this.#readings)
-      return false;
+    const same = theme === this.#theme || JSON.stringify(theme) === JSON.stringify(this.#theme);
+    if (same && readings === this.#readings) return false;
     this.#readings = readings;
     this.#style(theme);
     return true;
@@ -2152,6 +2152,10 @@ export class ChartModel {
     }
     // Series and items a stream left behind let go of what they stood for.
     this.hidden.prune();
+    const { behind } = scene.theme;
+    const { theme } = this.#config;
+    if (this.exporting && behind && !(typeof theme === "object" && theme.tokens?.background))
+      scene.theme = { ...scene.theme, background: behind };
     return scene;
   }
 
@@ -2250,6 +2254,13 @@ export class ChartModel {
    * aside), which leave the layers out and say so.
    */
   liveLayers: Partial<Record<OmittedLayer, string>> | undefined;
+
+  /**
+   * Whether scenes are drawn for an export of a mounted chart: one that
+   * follows its page takes the page's color along as its background, or
+   * light text from a dark page would be drawn on nothing.
+   */
+  exporting = false;
 
   /** What the description (or the `caption`) says of the chart's layers. */
   #layerText(caption: boolean): string[] {

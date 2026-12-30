@@ -275,19 +275,31 @@ hg.Chart(latency, fields=fields).bar(x="service", y="p99", encode=hg.Encodings(c
 
 | Theme | Surface |
 | --- | --- |
-| `"light"` (default) | white |
+| `"auto"` (default) | Transparent; light or dark to match the page behind the chart |
+| `"light"` | white |
 | `"dark"` | `#12151c` |
 | `"high-contrast"` | white |
 | `"high-contrast-dark"` | black |
-| `"auto"` | Transparent; light or dark to match the surface the chart sits on |
 
-- Each built-in theme paints its own surface, so a chart reads the same on
-  any page and in every export.
-- `"auto"` reads the background around the chart (through translucent
-  layers and shadow roots) or, without one, the user's
-  `prefers-color-scheme` where the page's `color-scheme` allows dark. It
-  switches when that changes. A chart in a frame judges the frame's page.
-  Static output treats `"auto"` as light.
+- `"auto"`, which charts and grids take without a `theme`, reads the
+  background color around the chart (through translucent layers and shadow
+  roots) or, without one, the user's `prefers-color-scheme` where the
+  page's `color-scheme` allows dark. Over a picture or a gradient, the
+  page's text color there tells: light text is on something dark. A chart
+  in a frame judges the frame's page.
+- It switches with the page: when the reader's color scheme changes, when a
+  class, style, or data attribute of an element around the chart does, and
+  when a background there ends a transition. Call `update({})` (a grid's
+  too) after other changes, such as a stylesheet swapped or the chart moved
+  to another element.
+- The other themes paint a surface of their own, so a chart reads the same
+  on any page and in every export.
+- Static output has no page: a chart without a `theme` is drawn as
+  `"light"`, on white, and `"auto"` light on nothing. An
+  [export of a mounted chart](export.md) is drawn as it is on the page, on
+  the page's color.
+- Pages print without their backgrounds, so a dark page's `"auto"` charts
+  print light, unless the page sets `print-color-adjust: exact`.
 - `tokens: { background: "transparent" }` shows the page under any theme.
 - The categorical palettes keep adjacent series apart for the common forms
   of color blindness, and every color reaches 3:1 against its theme's
@@ -309,14 +321,14 @@ hg.Chart(latency, fields=fields).bar(x="service", y="p99", encode=hg.Encodings(c
   The palettes are the look of a release: like other defaults, they may
   change in a minor release ([compatibility](../compatibility.md#specs)).
 
-A theme object starts from `extends` (light by default) and changes tokens
-and role styles:
+A theme object starts from `extends` and changes tokens and role styles.
+Without `extends` it follows the page as `"auto"` does, or is light or dark
+as its own `background` token is:
 
 ```ts
 createChart(element, {
   theme: {
-    extends: "auto",
-    tokens: { background: "transparent", text: "var(--ink, #1c2333)", palette: ["var(--brand)", "#ec6a2c"] },
+    tokens: { text: "var(--ink, #1c2333)", palette: ["var(--brand)", "#ec6a2c"] },
     style: { text: { font: "Inter, sans-serif" }, title: { align: "center" }, grid: { dash: [2, 3] }, bar: { radius: 0 } },
   },
   marks: [bar(sales, { x: "region", y: "total" })],
@@ -424,8 +436,8 @@ marks.
 
 - Charts in a page read them, and colors in any CSS syntax, from the page,
   so canvas, GPU, tooltips, and hover dots match SVG. They read again when
-  the class, style, or data attributes of the root or body element change;
-  call `update({})` after other theme changes.
+  the page's theme does ([Themes](#themes)); call `update({})` after other
+  changes.
 - Static output (SVG, PNG, PDF) has no page: each variable takes its
   fallback, and one without a fallback is refused, naming the option.
   Exported SVG holds no `var()`.
@@ -446,7 +458,7 @@ drawn on, so it stays readable over lines.
 
 | `halo` | Draws |
 | --- | --- |
-| `"auto"` (default) | The surface's color (the plot's `fill` or the chart's background), whatever the text's color. Under a transparent background: black behind light text, white behind dark. |
+| `"auto"` (default) | The surface's color (the plot's `fill` or the chart's background), whatever the text's color. Under a transparent background, the page's, or without a page, black behind light text and white behind dark. |
 | `false` | None. |
 | `{ color, width?, opacity? }` (Python `hg.Halo`) | One of your own, 3 pixels wide by default. |
 

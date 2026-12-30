@@ -76,6 +76,8 @@ const comets = (data = table(WITNESSES)) =>
 
 const options = (renderer: "svg" | "canvas", extra: Partial<ChartOptions> = {}): ChartOptions => ({
   renderer,
+  // On white, for the canvas's pixels to be opaque as an image's are.
+  theme: "light",
   locale: "en-US",
   legend: false,
   animation: false,

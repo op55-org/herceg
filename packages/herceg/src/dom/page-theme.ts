@@ -22,7 +22,11 @@ function portable(color: string): string {
   const [r, g, b, a] = rgba(color);
   if (a === 0) return "transparent";
   if (a < 1) return `rgba(${r}, ${g}, ${b}, ${a})`;
-  return `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
+  return hex([r, g, b]);
+}
+
+function hex(channels: readonly number[]): string {
+  return `#${channels.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
 }
 
 /**
@@ -37,31 +41,38 @@ function behind(element: Element): Element | null {
 }
 
 /**
- * Whether `element` sits on a dark surface: the background colors behind it,
- * composited over the page's canvas, which is dark when the page allows a
- * dark color scheme and the user prefers one.
+ * The opaque color `element` sits on: the background colors behind it, over
+ * the page's canvas, which is dark when the page allows a dark color scheme
+ * and the user prefers one. Where the page does not say (a picture or a
+ * gradient, or a frame showing what is under it, as some notebooks'), its
+ * text does: text too light to read on white is on something dark.
  */
-function onDarkSurface(element: HTMLElement): boolean {
+function surfaceOf(element: HTMLElement): string {
   const layers: [number, number, number, number][] = [];
   let last: Element = element;
-  for (let at: Element | null = element; at; at = behind(at)) {
+  let pictured = false;
+  for (let at: Element | null = element; at && !pictured; at = behind(at)) {
     last = at;
-    const view = at.ownerDocument.defaultView;
-    if (!view) break;
-    const layer = rgba(view.getComputedStyle(at).backgroundColor);
+    const style = at.ownerDocument.defaultView?.getComputedStyle(at);
+    // Out of the page, elements have no style.
+    if (!style?.backgroundColor) break;
+    const layer = rgba(style.backgroundColor);
     if (layer[3] > 0) layers.push(layer);
     if (layer[3] >= 1) break;
+    pictured = style.backgroundImage !== "none";
   }
-  // Browsers paint dark canvases a near-black gray.
-  let color: [number, number, number] = darkCanvas(last.ownerDocument)
-    ? [18, 18, 18]
-    : [255, 255, 255];
+  let color: [number, number, number] = [255, 255, 255];
+  if (layers.at(-1)?.[3] !== 1) {
+    const text = element.ownerDocument.defaultView?.getComputedStyle(element).color;
+    // Browsers paint dark canvases a near-black gray.
+    if ((!pictured && darkCanvas(last.ownerDocument)) || (text && luminance(rgba(text)) > 0.475))
+      color = [18, 18, 18];
+  }
   for (let i = layers.length - 1; i >= 0; i--) {
     const [r, g, b, a] = layers[i]!;
     color = [r * a + color[0] * (1 - a), g * a + color[1] * (1 - a), b * a + color[2] * (1 - a)];
   }
-  // Where white text contrasts more (see `isLightColor`).
-  return luminance(color) <= 0.179;
+  return hex(color);
 }
 
 /** Whether a document's canvas, under all its elements, is dark. */
@@ -76,12 +87,17 @@ function darkCanvas(document: Document): boolean {
 }
 
 /**
- * Calls `use` with what themes that follow the page read: whether the chart
- * sits on a dark surface, and CSS values as they compute inside `element`.
- * CSS variables that are not set fall back as in CSS: to their fallback,
- * else to the inherited value.
+ * Calls `use` with what themes that follow the page read: the color
+ * `element` sits on (white while `printing`, as pages print no backgrounds
+ * unless they ask to), and CSS values as they compute inside it. CSS
+ * variables that are not set fall back as in CSS: to their fallback, else
+ * to the inherited value.
  */
-export function readPage<T>(element: HTMLElement, use: (page: ThemeEnvironment) => T): T {
+export function readPage<T>(
+  element: HTMLElement,
+  use: (page: ThemeEnvironment) => T,
+  printing = false,
+): T {
   const document = element.ownerDocument;
   let probe: HTMLElement | undefined;
   // Themes repeat values (a variable in several tokens); each is read once.
@@ -104,8 +120,10 @@ export function readPage<T>(element: HTMLElement, use: (page: ThemeEnvironment) 
   };
   try {
     return use({
-      get dark() {
-        return onDarkSurface(element);
+      get surface() {
+        return printing && getComputedStyle(element).printColorAdjust !== "exact"
+          ? "#ffffff"
+          : surfaceOf(element);
       },
       color: (value) => computed("color", value),
       font: (value) => computed("fontFamily", value),
@@ -116,19 +134,29 @@ export function readPage<T>(element: HTMLElement, use: (page: ThemeEnvironment) 
 }
 
 /**
- * Calls `changed` when the page may have switched themes: its preferred
- * color scheme changed, or an attribute (a class, style, or data attribute)
- * of its root or body did.
+ * Calls `changed` when the page around `element` may have switched themes:
+ * its preferred color scheme changed, an attribute (a class, style, or data
+ * attribute) of an element around it did, or a background there reached its
+ * color.
  */
-export function watchPage(document: Document, changed: () => void): () => void {
-  const scheme = document.defaultView?.matchMedia?.("(prefers-color-scheme: dark)");
+export function watchPage(element: HTMLElement, changed: () => void): () => void {
+  const scheme = element.ownerDocument.defaultView?.matchMedia?.("(prefers-color-scheme: dark)");
   scheme?.addEventListener("change", changed);
+  const settled = ({ propertyName, target, currentTarget }: Event & { propertyName?: string }) => {
+    if (propertyName === "background-color" && target === currentTarget) changed();
+  };
+  const around: Element[] = [];
+  for (let at: Element | null = element; at; at = behind(at)) around.push(at);
   const observer =
     typeof MutationObserver === "undefined" ? undefined : new MutationObserver(changed);
-  for (const element of [document.documentElement, document.body])
-    if (element) observer?.observe(element, { attributes: true });
+  for (const at of around) {
+    observer?.observe(at, { attributes: true });
+    // Not from their document: shadow roots keep these events in.
+    at.addEventListener("transitionend", settled);
+  }
   return () => {
     scheme?.removeEventListener("change", changed);
+    for (const at of around) at.removeEventListener("transitionend", settled);
     observer?.disconnect();
   };
 }

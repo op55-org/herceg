@@ -2762,7 +2762,7 @@ export class Interaction {
       dot.setAttribute("cx", String(cx));
       dot.setAttribute("cy", String(cy));
       dot.setAttribute("fill", fill);
-      dot.setAttribute("stroke", theme.background === "transparent" ? "#ffffff" : theme.background);
+      dot.setAttribute("stroke", surface(theme));
       if (cut) dot.setAttribute("clip-path", cut);
       else dot.removeAttribute("clip-path");
     });

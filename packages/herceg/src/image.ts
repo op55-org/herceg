@@ -63,7 +63,8 @@ export interface ImageSettings extends RasterSettings {
   /** JPEG and WebP compression, from 0 to 100 (90 by default); PNG refuses it. */
   quality?: number | undefined;
   /**
-   * A CSS color under the chart, which a transparent theme shows; JPEG,
+   * A CSS color under the chart, which a transparent theme shows, in place
+   * of the page's color in a mounted chart that follows its page; JPEG,
    * which has no transparency, is otherwise drawn on the chart's own
    * background, or under a transparent one on black (light text) or white.
    */
@@ -119,6 +120,10 @@ export function renderToImage(
       document = chart.root.ownerDocument;
       const fonts = target[EXPORT_FONTS];
       source = target[EXPORT_SCENE]((scene, model, _measure, revision) => {
+        // A background asked for takes the place of the page's color.
+        const { background, behind } = scene.theme;
+        if (settings.background !== undefined && background === behind)
+          scene.theme = { ...scene.theme, background: "transparent" };
         if (settings.report) report = reportOf(model, revision);
         const plan = planFor(where, { ...settings, format: settings.format ?? "png" }, scene);
         // A mounted chart may draw text its fonts do not cover in the page's;

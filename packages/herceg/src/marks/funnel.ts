@@ -17,6 +17,7 @@ import type { Geometry, RectGeometry, ShapesGeometry, TextGeometry } from "../sc
 import { ChartError } from "../spec/errors.ts";
 import type { Frozen, FunnelSpec } from "../spec/spec.ts";
 import type { Halo } from "../spec/style.ts";
+import { surface } from "../theme.ts";
 import { tableMark } from "./build.ts";
 import { type CategoryItem, CategoryMark } from "./category-mark.ts";
 import {
@@ -288,7 +289,7 @@ export class FunnelMark extends CategoryMark<FunnelSpec> {
   ): Geometry[] {
     const { bounds, theme, measure } = frame;
     const font = `${theme.fontSize}px ${theme.font}`;
-    const backdrop = theme.background === "transparent" ? "#ffffff" : theme.background;
+    const backdrop = surface(theme);
     const first = stages[0]!.value;
     const group = (anchor: TextGeometry["anchor"], fill: string, halo: boolean) => ({
       anchor,

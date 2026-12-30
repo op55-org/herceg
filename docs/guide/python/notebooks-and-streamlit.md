@@ -16,7 +16,9 @@ chart that Python keeps updating and that reports what the user does;
 A chart as a cell's value displays in Jupyter, JupyterLab, and VS Code;
 `chart.show()` displays it, or opens a browser tab outside notebooks. Each
 chart shows in an isolated frame with the Herceg bundle embedded, so it
-works offline. [Street maps](../maps.md#street-maps) need access to
+works offline. The frame is white, as it cannot read the notebook's colors:
+in a dark notebook, give charts `theme="dark"`, or show them live, which
+follow the notebook's [theme](../styling.md#themes). [Street maps](../maps.md#street-maps) need access to
 their tile service. Static outputs [sync](../interaction.md#sync) with each
 other across frames. They report nothing to Python.
 

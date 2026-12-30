@@ -2,7 +2,7 @@
 // kind of text and line looks), resolved once per configuration into plain
 // values the model and renderers read.
 
-import { HEX, isLightColor } from "./scale/color.ts";
+import { colorChannels, HEX, isLightColor } from "./scale/color.ts";
 import type { ThemeName, ThemeSpec } from "./spec/spec.ts";
 import type { PlotStyle, StyleRoles, ThemeTokens } from "./spec/style.ts";
 import {
@@ -65,6 +65,8 @@ export interface Theme extends Required<ThemeTokens> {
   roles: ThemeRoles;
   /** Every role's style resolved from `roles`. */
   style: ThemeStyles;
+  /** What a transparent background shows, an opaque color, where the page says (see `surface`). */
+  behind?: string | undefined;
 }
 
 /** A built-in theme: its tokens and the settings its role styles are made from. */
@@ -304,14 +306,14 @@ function baseRoles(base: Base, { text, muted, grid, axis }: Required<ThemeTokens
 }
 
 /**
- * Where a theme is shown: whether the page prefers dark colors (for
- * "auto"), and how to read CSS colors and fonts such as `var(--accent)`.
- * The DOM runtime supplies one; without it, "auto" is light and a CSS
- * variable takes its fallback (`var(--accent, #2a78d6)`).
+ * Where a theme is shown: the color of the page there, and how to read CSS
+ * colors and fonts such as `var(--accent)`. The DOM runtime supplies one;
+ * without it, the default theme is "light" and a CSS variable takes its
+ * fallback (`var(--accent, #2a78d6)`).
  */
 export interface ThemeEnvironment {
-  /** Whether the chart sits on a dark surface, which "auto" follows. */
-  dark?: boolean;
+  /** The opaque color the chart sits on, which "auto" follows; given, "auto" is the default theme. */
+  readonly surface?: string;
   /** A CSS color value, from the token or style property `key`, as a color the renderers read. */
   color?(value: string, key: string): string;
   /** A CSS font-family value as a font list. */
@@ -353,14 +355,18 @@ const ROLES = [
 ] as const;
 
 /**
- * Whether a theme reads the page: "auto", or CSS variables and colors that
- * depend on the page anywhere in its tokens and styles (a font family named
- * like a system color counts too, which costs only a read of the page).
+ * Whether a theme reads the page: "auto" (the default), a transparent
+ * background, or CSS variables and colors that depend on the page anywhere
+ * in its tokens and styles (a font family named like a system color counts
+ * too, which costs only a read of the page).
  */
-export function themeReadsPage(theme: ThemeName | ThemeSpec | undefined): boolean {
-  if (theme === "auto") return true;
-  if (theme === undefined || typeof theme === "string") return false;
-  return theme.extends === "auto" || PAGE_COLOR.test(JSON.stringify(theme));
+export function themeReadsPage(theme: ThemeName | ThemeSpec = "auto"): boolean {
+  if (typeof theme === "string") return theme === "auto";
+  return (
+    (theme.extends ?? "auto") === "auto" ||
+    theme.tokens?.background === "transparent" ||
+    PAGE_COLOR.test(JSON.stringify(theme))
+  );
 }
 
 /** How an environment reads colors: CSS values in any syntax as renderers read them. */
@@ -470,35 +476,39 @@ export class Readings {
   }
 }
 
-/** Built-in themes, resolved once: they read no page, and keep their identity across updates. */
-const builtIn = new Map<ThemeName, Theme>();
+/** Built-in themes, resolved once: those that read no page keep their identity across updates. */
+const builtIn = new Map<string, Theme>();
 
 /**
  * A chart's theme as the model and renderers read it: its tokens, role
- * styles, and paints. Named themes other than "auto" are resolved once.
+ * styles, and paints. Named themes are resolved once ("auto", for light
+ * pages and dark ones).
  */
 export function resolveTheme(
   theme: ThemeName | ThemeSpec | undefined,
   environment: ThemeEnvironment = {},
 ): Theme {
-  const name = theme ?? "light";
-  if (typeof name !== "string" || name === "auto") return build(theme, environment);
-  let resolved = builtIn.get(name);
-  if (!resolved) {
-    resolved = build(name, environment);
-    builtIn.set(name, resolved);
-  }
+  const name = theme ?? defaultIn(environment);
+  if (typeof name !== "string") return paints(resolveTokens(name, environment));
+  const { surface: behind } = name === "auto" ? environment : {};
+  const key = behind && isLightColor(behind) === false ? "auto dark" : name;
+  const last = builtIn.get(key);
+  if (last && last.behind === behind) return last;
+  const resolved = last ? { ...last, behind } : paints(resolveTokens(name, environment));
+  builtIn.set(key, resolved);
   return resolved;
 }
 
-function build(theme: ThemeName | ThemeSpec | undefined, environment: ThemeEnvironment): Theme {
-  return paints(resolveTokens(theme, environment));
+/** The theme of a chart given none: the page's, and without a page, light on white. */
+function defaultIn(environment: ThemeEnvironment): ThemeName {
+  return "surface" in environment ? "auto" : "light";
 }
 
 /** A theme's tokens and role styles, resolved without the paints charts draw with. */
 export interface ResolvedTokens {
   tokens: Required<ThemeTokens>;
   roles: ThemeRoles;
+  behind?: string | undefined;
 }
 
 /** A theme's tokens and role styles, as `resolveTheme` resolves them: what grids read. */
@@ -506,27 +516,27 @@ export function resolveTokens(
   theme: ThemeName | ThemeSpec | undefined,
   environment: ThemeEnvironment = {},
 ): ResolvedTokens {
-  const named = (name: ThemeName | undefined, role: string): Base => {
-    if (name === undefined) return LIGHT_BASE;
-    if (name === "auto") {
-      const base = environment.dark ? DARK_BASE : LIGHT_BASE;
-      return { ...base, tokens: { ...base.tokens, background: "transparent" } };
-    }
-    if (!Object.hasOwn(BASES, name))
-      throw new Error(
-        `${role}: no theme "${name}"; use "${[...Object.keys(BASES), "auto"].join('", "')}"`,
-      );
-    return BASES[name];
-  };
   const spec: ThemeSpec = theme === undefined || typeof theme === "string" ? {} : theme;
-  const base = named(
-    typeof theme === "string" ? theme : spec.extends,
-    typeof theme === "string" ? "theme" : "theme.extends",
-  );
   // In a page, colors in any CSS syntax become hex (or rgba()), which ramps,
   // contrast checks, and PDF output read. Without an environment, values
   // are used as given.
   const color = colorsOf(environment);
+  const name = typeof theme === "string" ? theme : spec.extends;
+  let base: Base;
+  if (name === undefined || name === "auto") {
+    // An opaque background of the chart's own is what it sits on.
+    const own = color(spec.tokens?.background ?? "transparent", "theme.tokens.background");
+    const on = colorChannels(own)?.[3] === 1 ? own : environment.surface;
+    base = on && isLightColor(on) === false ? DARK_BASE : LIGHT_BASE;
+    if ((name ?? defaultIn(environment)) === "auto")
+      base = { ...base, tokens: { ...base.tokens, background: "transparent" } };
+  } else {
+    if (!Object.hasOwn(BASES, name))
+      throw new Error(
+        `${typeof theme === "string" ? "theme" : "theme.extends"}: no theme "${name}"; use "${[...Object.keys(BASES), "auto"].join('", "')}"`,
+      );
+    base = BASES[name];
+  }
   const tokens = { ...base.tokens } as Required<ThemeTokens>;
   const given = spec.tokens ?? {};
   for (const key of COLORS) {
@@ -565,11 +575,17 @@ export function resolveTokens(
     tooltip.fill = other.tooltip.fill;
     if (own.stroke === undefined) tooltip.stroke = other.tooltip.stroke;
   }
-  return { tokens, roles: roles as unknown as ThemeRoles };
+  // A page its text could not be read on is not the one it was made for.
+  const seen = tokens.background === "transparent" ? environment.surface : undefined;
+  return {
+    tokens,
+    roles: roles as unknown as ThemeRoles,
+    behind: seen && isLightColor(seen) !== light ? seen : undefined,
+  };
 }
 
 /** A theme with every role's paint. */
-function paints({ tokens, roles: resolved }: ResolvedTokens): Theme {
+function paints({ tokens, roles: resolved, behind }: ResolvedTokens): Theme {
   const style = {
     plot: resolved.plot,
     line: resolved.line,
@@ -588,6 +604,7 @@ function paints({ tokens, roles: resolved }: ResolvedTokens): Theme {
     fontSize: style.text.size,
     roles: resolved,
     style,
+    behind,
   };
 }
 
@@ -605,9 +622,11 @@ export function plotSurface(fill: string | undefined): string | undefined {
 
 /**
  * The color a chart is drawn on: its background, or under a transparent
- * one, black for light text and white for dark, as the page likely is.
+ * one, the page's, and where that is not known, black for light text and
+ * white for dark, as the page likely is.
  */
-export function surface(theme: Pick<Theme, "background" | "text">): string {
+export function surface(theme: Pick<Theme, "background" | "text" | "behind">): string {
   if (theme.background !== "transparent") return theme.background;
+  if (theme.behind) return theme.behind;
   return isLightColor(theme.text) ? "#000000" : "#ffffff";
 }

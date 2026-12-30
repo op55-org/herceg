@@ -5,6 +5,7 @@ import { bar } from "../src/marks/bar.ts";
 import { NO_PAGE } from "../src/render/fallbacks.ts";
 import { renderToSVG } from "../src/render/static.ts";
 import { isLightColor } from "../src/scale/color.ts";
+import type { ThemeSpec } from "../src/spec/spec.ts";
 import { validateSpec } from "../src/spec/validate.ts";
 import { resolveTheme, themePalettes, themeReadsPage } from "../src/theme.ts";
 
@@ -18,15 +19,30 @@ describe("resolveTheme", () => {
     expect(resolveTheme({ tokens: { palette: ["#000000"] } }).background).toBe("#ffffff");
     // Without a page, auto is light, on the page's background.
     expect(resolveTheme("auto")).toEqual({ ...resolveTheme("light"), background: "transparent" });
-    expect(resolveTheme("auto", { dark: true })).toEqual({
+    expect(resolveTheme("auto", { surface: "#202020" })).toEqual({
       ...resolveTheme("dark"),
       background: "transparent",
+      behind: "#202020",
     });
     expect(resolveTheme({ extends: "auto" }).background).toBe("transparent");
     // Any theme can show the page instead.
     expect(
       resolveTheme({ extends: "dark", tokens: { background: "transparent" } }).background,
     ).toBe("transparent");
+  });
+
+  it("is, given none, light or dark as the chart's own background is, else its page", () => {
+    const [light, dark] = [resolveTheme("light").text, resolveTheme("dark").text];
+    const [onWhite, onBlack] = [{ surface: "#ffffff" }, { surface: "#000000" }];
+    const own = (background: string) => ({ tokens: { background } });
+    expect(resolveTheme(undefined, onBlack)).toBe(resolveTheme("auto", onBlack));
+    expect(resolveTheme({}, onBlack).text).toBe(dark);
+    for (const page of [onWhite, onBlack, {}]) {
+      expect(resolveTheme(own("#fafafa"), page).text).toBe(light);
+      expect(resolveTheme(own("#101010"), page).text).toBe(dark);
+    }
+    // A tint shows the page.
+    expect(resolveTheme(own("rgba(0, 0, 0, 0.05)"), onWhite).text).toBe(light);
   });
 
   it.each([
@@ -137,15 +153,18 @@ describe("resolveTheme", () => {
   });
 
   it("knows which themes read the page", () => {
-    expect(themeReadsPage("auto")).toBe(true);
+    const own = (theme: ThemeSpec) => themeReadsPage({ extends: "dark", ...theme });
+    expect(themeReadsPage(undefined)).toBe(true);
     expect(themeReadsPage("dark")).toBe(false);
-    expect(themeReadsPage({ tokens: { text: "#000000", palette: ["red"] } })).toBe(false);
-    expect(themeReadsPage({ tokens: { text: "currentColor" } })).toBe(true);
-    expect(themeReadsPage({ tokens: { background: "Canvas" } })).toBe(true);
-    expect(themeReadsPage({ tokens: { palette: ["light-dark(#000, #fff)"] } })).toBe(true);
-    expect(themeReadsPage({ style: { text: { font: "var(--font, serif)" } } })).toBe(true);
-    expect(themeReadsPage({ style: { tickLabel: { color: "var(--muted, #555)" } } })).toBe(true);
-    expect(themeReadsPage({ style: { title: { background: { fill: "Canvas" } } } })).toBe(true);
+    expect(themeReadsPage({ tokens: { text: "#000000" } })).toBe(true);
+    expect(own({ tokens: { text: "#000000", palette: ["red"] } })).toBe(false);
+    expect(own({ tokens: { background: "transparent" } })).toBe(true);
+    expect(own({ tokens: { text: "currentColor" } })).toBe(true);
+    expect(own({ tokens: { background: "Canvas" } })).toBe(true);
+    expect(own({ tokens: { palette: ["light-dark(#000, #fff)"] } })).toBe(true);
+    expect(own({ style: { text: { font: "var(--font, serif)" } } })).toBe(true);
+    expect(own({ style: { tickLabel: { color: "var(--muted, #555)" } } })).toBe(true);
+    expect(own({ style: { title: { background: { fill: "Canvas" } } } })).toBe(true);
   });
 });
 
@@ -260,6 +279,6 @@ describe("themePalettes", () => {
     }
     // "auto" takes light's or dark's, as the page is.
     expect(resolveTheme("auto").palette).toEqual(themePalettes.light);
-    expect(resolveTheme("auto", { dark: true }).palette).toEqual(themePalettes.dark);
+    expect(resolveTheme("auto", { surface: "#000000" }).palette).toEqual(themePalettes.dark);
   });
 });

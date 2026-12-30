@@ -361,7 +361,11 @@ describe("view transitions", () => {
     expect(x(slow)).toEqual([20_000, 40_000]);
 
     vi.spyOn(window, "matchMedia").mockImplementation(
-      (query) => ({ matches: query.includes("reduce"), media: query }) as MediaQueryList,
+      (query) =>
+        Object.assign(new EventTarget(), {
+          matches: query.includes("reduce"),
+          media: query,
+        }) as MediaQueryList,
     );
     const calm = await mount({});
     calm.setViewport([20_000, 40_000]);

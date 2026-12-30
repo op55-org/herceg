@@ -589,10 +589,11 @@ export type BasemapReferrerPolicy =
  */
 type LonLat = readonly [number, number];
 /**
- * A built-in theme. Each paints a background of its own (light, the
- * default, white), except "auto": "light" or "dark" as the page behind the
+ * A built-in theme. Each paints a background of its own (light, white),
+ * except "auto", the default: "light" or "dark" as the page behind the
  * chart is, on a transparent background that shows the page, following
- * its changes; "light" where there is no page.
+ * its changes. Where there is no page, "auto" is light, and a chart given
+ * no theme takes "light".
  */
 export type ThemeName = "light" | "dark" | "high-contrast" | "high-contrast-dark" | "auto";
 
@@ -1691,7 +1692,10 @@ export type BrushSpec = "x" | "y" | "xy" | "lasso";
  * (static export) a variable needs a fallback, `var(--name, #2a78d6)`.
  */
 export interface ThemeSpec {
-  /** Base theme to extend; "light" by default. @default "light" */
+  /**
+   * Base theme to extend; "auto" by default, light or dark as the chart's
+   * own `background` is where the tokens give one. @default "auto"
+   */
   extends?: ThemeName;
   tokens?: ThemeTokens;
   style?: StyleRoles;

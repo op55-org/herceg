@@ -39,7 +39,8 @@ const refuse = (...which: Parameters<typeof refuseContexts>) => {
   give = refuseContexts(...which);
 };
 const mount = (options: ChartOptions) => {
-  const chart = createChart(host, { animation: false, ...options });
+  // On white, which `painted` counts from.
+  const chart = createChart(host, { theme: "light", animation: false, ...options });
   charts.push(chart);
   return chart;
 };

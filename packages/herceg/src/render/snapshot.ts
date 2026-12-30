@@ -23,6 +23,7 @@ import {
   type Scene,
   type SvgContext,
 } from "../scene/scene.ts";
+import type { ThemeEnvironment } from "../theme.ts";
 import { VERSION } from "../version.ts";
 import { staticCompilers } from "./compilers.ts";
 import { reportOf } from "./export-scene.ts";
@@ -59,6 +60,12 @@ export interface SnapshotOptions {
   locale?: string;
   timeZone?: string;
 }
+
+/**
+ * The page a snapshot is for, whose colors a server does not know: charts
+ * draw on it, not on a background of their own, as if it is white.
+ */
+const PAGE: ThemeEnvironment = { ...NO_PAGE, surface: "#ffffff" };
 
 /** The style of the chart's live region, visually hidden (as chart.ts writes it). */
 const HIDDEN_TEXT =
@@ -100,7 +107,7 @@ export function renderToSnapshot(options: ChartConfig, env: SnapshotOptions): Ch
     throw new TypeError(
       'renderToSnapshot timeZone: "local" is the server\'s zone, which browsers may not share; give an IANA zone or "UTC"',
     );
-  const model = new ChartModel({ ...options, locale, timeZone }, NO_PAGE, staticCompilers());
+  const model = new ChartModel({ ...options, locale, timeZone }, PAGE, staticCompilers());
   model.setSize(width, height, 1);
   // What the bound stores hold now is drawn as a mounted chart draws it.
   const release = options.rowSelection?.highlight(model);

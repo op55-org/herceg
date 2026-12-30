@@ -190,7 +190,8 @@ the model to a writer.
 
 Browsers draw images through a canvas (`image/raster.ts`): the SVG at the
 image's pixels, painted over the base color (a JPEG's opaque base: the
-theme's background, else white, or black under light text; then
+theme's background, else the page's color, or without a page white, or
+black under light text; then
 `background`), encoded by `toBlob`, its MIME type and signature checked
 (WebKit on macOS writes PNG when asked for WebP, which is refused), and the
 resolution written into the bytes (`image/metadata.ts`: PNG `pHYs`, a JFIF

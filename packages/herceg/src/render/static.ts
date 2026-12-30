@@ -15,7 +15,6 @@ import type { OmissionReport } from "../model/omissions.ts";
 import { checkChart } from "../options/check-all.ts";
 import { closest } from "../options/closest.ts";
 import { REFUSAL } from "../options/refuse.ts";
-import { isLightColor } from "../scale/color.ts";
 import { cssColor } from "../scale/css-color.ts";
 import type { Scene } from "../scene/scene.ts";
 import { ChartError } from "../spec/errors.ts";
@@ -26,7 +25,7 @@ import {
   planFor,
   refuseSetting,
 } from "../spec/export.ts";
-import type { ThemeEnvironment } from "../theme.ts";
+import { surface, type ThemeEnvironment } from "../theme.ts";
 import { staticCompilers } from "./compilers.ts";
 import { checkCoverage } from "./coverage.ts";
 import {
@@ -274,13 +273,12 @@ export function settingColor(
 
 /**
  * What a JPEG, which has no transparency, is drawn on under a chart whose
- * own background is not opaque: black under light text, white under dark,
- * as the page it was made for likely is.
+ * own background is not opaque: its page's color, or without a page, black
+ * under light text and white under dark.
  */
 export function opaqueBase(scene: Scene): string | undefined {
-  const { background, text } = scene.theme;
-  if (cssColor(background)?.[3] === 1) return undefined;
-  return isLightColor(text) ? "#000000" : "#ffffff";
+  if (cssColor(scene.theme.background)?.[3] === 1) return undefined;
+  return surface({ ...scene.theme, background: "transparent" });
 }
 
 /** Settings of raster exports, as `ImageSettings` (herceg/image) documents them. */

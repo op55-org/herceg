@@ -2,6 +2,7 @@ import { expect, it, onTestFinished } from "vitest";
 import { table } from "../../src/data/table.ts";
 import { createChart } from "../../src/dom/chart.ts";
 import { bar } from "../../src/marks/bar.ts";
+import { isLightColor } from "../../src/scale/color.ts";
 import { frames } from "./frames.ts";
 
 /** A chart of three bars, `below` pixels down the page. */
@@ -53,4 +54,25 @@ it("asks for one frame at a time after printing", async () => {
   drawn = 0;
   await frames(5);
   expect(drawn).toBeLessThanOrEqual(6);
+});
+
+it("prints a chart of a dark page in dark ink, as pages print no backgrounds", async () => {
+  document.body.style.background = "#101010";
+  onTestFinished(() => {
+    document.body.style.background = "";
+  });
+  const { chart } = mount([1, 5, 9], 0);
+  const inks = () => [
+    ...new Set(
+      Array.from(chart.root.querySelectorAll("text"), (text) =>
+        isLightColor(getComputedStyle(text).fill),
+      ),
+    ),
+  ];
+  await chart.ready;
+  await frames(3);
+  expect(inks()).toEqual([true]);
+  window.dispatchEvent(new Event("beforeprint"));
+  expect(inks()).toEqual([false]);
+  await expect.poll(inks).toEqual([true]);
 });

@@ -140,7 +140,7 @@ describe.skipIf(!hasWebGL2())("streaming point clouds", () => {
     });
     const marks = [point(data, { x: "c", y: "v", fill: "#ff0000", radius: 6 })];
     const y = { domain: [-1, 3], grid: false } as const;
-    const chart = createChart(host, { x: { grid: false }, y, marks });
+    const chart = createChart(host, { theme: "light", x: { grid: false }, y, marks });
     /** Whether points are drawn at each category's value, a band after another, and at no other value. */
     const placed = (values: Record<string, number>) => {
       chart.render();

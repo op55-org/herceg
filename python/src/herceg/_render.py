@@ -197,7 +197,10 @@ def html(charts: Sequence[_Drawn], *, full_page: bool = True) -> str:
     return (
         f'<!doctype html>\n<html{lang}>\n<head>\n<meta charset="utf-8">\n'
         f"<title>{title}</title>\n"
-        f"<style>body{{margin:0;padding:8px;font-family:system-ui,sans-serif}}{several}</style>\n"
+        # White of its own: a notebook's frame would show the notebook, whose
+        # colors the chart in it cannot read.
+        "<style>body{margin:0;padding:8px;background:#fff;font-family:system-ui,sans-serif}"
+        f"{several}</style>\n"
         f"</head>\n<body>\n{body}\n</body>\n</html>\n"
     )
 

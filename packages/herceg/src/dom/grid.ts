@@ -68,7 +68,7 @@ export interface GridOptions<S extends Schema = Schema, M extends BaseGridModel<
   ariaLabel: string;
   /** Describes the grid through visually hidden text; empty or undefined removes it. */
   ariaDescription?: string | undefined;
-  /** "light" by default. */
+  /** "auto" by default: light or dark, as the page behind the grid is. */
   theme?: ThemeName | ThemeSpec | undefined;
   /** In CSS pixels; 32 by default. */
   headerHeight?: number | undefined;
@@ -365,6 +365,8 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   #palette: readonly string[] = [];
   /** A chip's fill without a color of its own, in the theme (see `faintOf`). */
   #faint = "";
+  /** The theme last taken, as JSON: the page around the grid may change without it. */
+  #taken = "";
   /** Counts themes taken, which cells' inks follow. */
   #themes = 0;
   /** Inks of text over fills, by fill, for the theme (see `contrastOf`). */
@@ -627,10 +629,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
   flush(): void {
     if (this.#destroyed) return;
     this.#controls.flush();
-    if (this.#pageChanged) {
-      this.#applyTheme();
-      this.#dirty = true;
-    }
+    if (this.#pageChanged && this.#applyTheme()) this.#dirty = true;
     // Scrolled scaled, rows the browser scrolls natively land in the wrong
     // place: an offset a script set this frame (an animation, a synced
     // scroll), whose scroll event comes only next frame, is taken now.
@@ -662,7 +661,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
 
   /** Takes `options`, checked first (`at` names them in messages): a refused one changes nothing. */
   #applyOptions(options: GridOptions<S, M>, at: string) {
-    const { ariaLabel, ariaDescription, headerHeight = HEADER_HEIGHT, theme, cells } = options;
+    const { ariaLabel, ariaDescription, headerHeight = HEADER_HEIGHT, cells } = options;
     if (!(Number.isFinite(headerHeight) && headerHeight > 0))
       throw new RangeError(`A grid's headerHeight must be positive, not ${headerHeight}`);
     const refused = this.#extras.refuseCells;
@@ -690,22 +689,28 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
       (ariaDescription ? `${description.id} ` : "") + this.#description.id,
     );
     this.#applyTheme();
-    // Themes that follow the page read it again when it may have changed.
-    const follows = themeReadsPage(theme);
-    if (follows && !this.#unwatchPage) {
-      this.#unwatchPage = watchPage(this.#container.ownerDocument, () => {
-        this.#pageChanged = true;
-        schedule(this);
-      });
-    } else if (!follows && this.#unwatchPage) {
-      this.#unwatchPage();
-      this.#unwatchPage = undefined;
-    }
   }
 
-  #applyTheme() {
-    this.#pageChanged = false;
+  /** Takes the theme as the page has it now; whether it is another than last. */
+  #applyTheme(): boolean {
+    // Themes that follow the page read it again when it may have changed,
+    // and once the grid is in it.
+    const follows = themeReadsPage(this.#options.theme);
+    const connected = this.#container.isConnected;
+    this.#pageChanged = follows && !connected;
+    this.#unwatchPage?.();
+    this.#unwatchPage =
+      follows && connected
+        ? watchPage(this.#container, () => {
+            this.#pageChanged = true;
+            schedule(this);
+          })
+        : undefined;
     const theme = readPage(this.#container, (page) => resolveTokens(this.#options.theme, page));
+    const properties = themeProperties(theme, this.model.rowHeight, this.#headerHeight);
+    const taken = JSON.stringify([theme, properties]);
+    if (taken === this.#taken) return false;
+    this.#taken = taken;
     // Looks' palette places take the theme's colors: mounted cells read theirs again.
     this.#palette = theme.tokens.palette;
     this.#looks = Number.NaN;
@@ -713,9 +718,9 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
     this.#inks.clear();
     this.#contrast = contrastOf(theme);
     this.#faint = faintOf(theme);
-    const properties = themeProperties(theme, this.model.rowHeight, this.#headerHeight);
     for (const [name, value] of Object.entries(properties))
       this.root.style.setProperty(name, value);
+    return true;
   }
 
   /** Sizes the grid to its container's content height, or the default without one. */

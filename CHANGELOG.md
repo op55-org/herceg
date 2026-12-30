@@ -78,7 +78,9 @@ as a portable JSON spec. Custom drawing code stays in the application.
   with a chart-wide first weekday. [Legends](docs/guide/axes-and-legends.md#legends)
   can exclude individual keys, give way in tight spaces (`maxShare`),
   or leave out all automatic keys (`legend: false`).
-- **Appearance.** [Themes, palettes, and linear and log color ramps](docs/guide/styling.md),
+- **Appearance.** Charts and grids are light or dark as the page they are
+  on, and switch with it ([themes](docs/guide/styling.md#themes)).
+  [Palettes, and linear and log color ramps](docs/guide/styling.md),
   which can [fade in from transparent](docs/guide/styling.md#continuous-color).
   [Field displays](docs/guide/fields.md) can mark missing values as
   expected or give them their own category, including separate missing

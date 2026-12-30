@@ -11429,7 +11429,7 @@
       "additionalProperties": false
     },
     "ThemeName": {
-      "description": "A built-in theme. Each paints a background of its own (light, the default, white), except \"auto\": \"light\" or \"dark\" as the page behind the chart is, on a transparent background that shows the page, following its changes; \"light\" where there is no page.",
+      "description": "A built-in theme. Each paints a background of its own (light, white), except \"auto\", the default: \"light\" or \"dark\" as the page behind the chart is, on a transparent background that shows the page, following its changes. Where there is no page, \"auto\" is light, and a chart given no theme takes \"light\".",
       "type": "string",
       "enum": ["light", "dark", "high-contrast", "high-contrast-dark", "auto"]
     },
@@ -11439,9 +11439,9 @@
       "properties": {
         "extends": {
           "title": "Extends",
-          "description": "Base theme to extend; \"light\" by default.",
+          "description": "Base theme to extend; \"auto\" by default, light or dark as the chart's own `background` is where the tokens give one.",
           "$ref": "#/$defs/ThemeName",
-          "default": "light"
+          "default": "auto"
         },
         "tokens": { "title": "Tokens", "$ref": "#/$defs/ThemeTokens" },
         "style": { "title": "Style", "$ref": "#/$defs/StyleRoles" }

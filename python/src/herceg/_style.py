@@ -792,7 +792,7 @@ class Tokens:
 @refuses
 @dataclass
 class Theme:
-    """Changes to a built-in theme (``extends``, ``"light"`` by default): its
+    """Changes to a built-in theme (``extends``, ``"auto"`` by default): its
     ``tokens`` (an ``hg.Tokens`` or a dict) and role styles (``style``, an
     ``hg.Style`` or a dict)::
 

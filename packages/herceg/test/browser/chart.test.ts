@@ -1280,7 +1280,7 @@ describe("themes that follow the page", () => {
     const light = resolveTheme("light").text;
     const marks = [line(series(10), { x: "t", y: "s0" })];
     const textOn = (container: HTMLElement) => {
-      const chart = createChart(container, { theme: "auto", marks });
+      const chart = createChart(container, { marks });
       const text = modelOf(chart).theme.text;
       chart.destroy();
       return text;
@@ -1294,6 +1294,14 @@ describe("themes that follow the page", () => {
     host.style.background = "black";
     tint.style.background = "rgba(255,255,255,0.05)";
     expect(textOn(tint)).toBe(dark);
+    // Of a picture, and of a frame showing what is under it, the page's text tells.
+    host.style.background = "linear-gradient(#222, #000)";
+    host.style.color = "#ddd";
+    expect(textOn(tint)).toBe(dark);
+    host.style.background = "linear-gradient(#eee, #fff)";
+    host.style.color = "#333";
+    expect(textOn(tint)).toBe(light);
+    host.style.color = "";
     tint.remove();
     // Inside a shadow root, the host's background counts.
     host.style.background = "black";
@@ -1314,6 +1322,43 @@ describe("themes that follow the page", () => {
     frame.contentDocument!.body.append(inFrame);
     expect(textOn(inFrame)).toBe(light);
     frame.remove();
+  });
+
+  it("follow the elements around the chart, once it is among them", async () => {
+    const [light, dark] = [resolveTheme("light").text, resolveTheme("dark").text];
+    const app = document.createElement("div");
+    // In a shadow root, which keeps the events of its elements in.
+    const card = document.createElement("div");
+    app.attachShadow({ mode: "open" }).append(card);
+    const inner = document.createElement("div");
+    inner.style.cssText = "width:600px;height:300px";
+    card.append(inner);
+    card.style.background = "#1c1c28";
+    const chart = createChart(inner, { marks: [line(series(10), { x: "t", y: "s0" })] });
+    const text = () => modelOf(chart).theme.text;
+    try {
+      expect(text()).toBe(light);
+      host.append(app);
+      await expect.poll(text).toBe(dark);
+      // An export takes the page's color along.
+      expect(chart.toSVG()).toContain('fill="#1c1c28"');
+      // A background that takes time to change is read once it has.
+      card.style.transition = "background-color 50ms";
+      card.offsetWidth;
+      card.style.background = "#f4f4f4";
+      await expect.poll(text).toBe(light);
+      await expect.poll(() => modelOf(chart).theme.behind).toBe("#f4f4f4");
+      // Moved and told so, it follows the elements around it there.
+      host.append(inner);
+      chart.update({});
+      host.style.background = "black";
+      await expect.poll(text).toBe(dark);
+    } finally {
+      chart.destroy();
+      app.remove();
+      inner.remove();
+      host.style.background = "";
+    }
   });
 
   it("follow the current color of the page", async () => {
@@ -1348,10 +1393,7 @@ describe("themes that follow the page", () => {
     const root = document.documentElement.style;
     try {
       root.colorScheme = "light dark";
-      const chart = createChart(host, {
-        theme: "auto",
-        marks: [line(series(10), { x: "t", y: "s0" })],
-      });
+      const chart = createChart(host, { marks: [line(series(10), { x: "t", y: "s0" })] });
       expect(modelOf(chart).theme.text).toBe(resolveTheme("dark").text);
       prefersDark = false;
       for (const listener of listeners) listener();

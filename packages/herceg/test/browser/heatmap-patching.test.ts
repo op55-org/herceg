@@ -165,6 +165,7 @@ describe("heatmaps with gaps on canvas", () => {
       const gapped = (data: Cells) =>
         createChart(host(), {
           renderer: "canvas",
+          theme: "light",
           legend: false,
           animation: false,
           padding: 0,

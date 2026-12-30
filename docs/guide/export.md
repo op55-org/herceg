@@ -95,7 +95,9 @@ data and series keys stay intact.
   sample the rows first, or write HTML, whose charts browsers draw.
 - PNG and WebP stay transparent where the chart is unless given a
   `background`; JPEG is drawn on `background`, else the chart's
-  background, else white.
+  background, else white. A mounted chart that
+  [follows its page](styling.md#themes) is exported on the page's color, in
+  every format; `background: "transparent"` leaves it out of an image.
 - With `rowSelection`, static exports draw what its stores hold, as a
   mounted chart would.
 - Static options draw the first view, hidden series, and drill root their

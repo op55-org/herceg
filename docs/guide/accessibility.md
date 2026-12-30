@@ -273,7 +273,8 @@ hg.Chart(rates).line(x="day", y="rate").rule(y=0.15, label="Goal", description="
 ## Color and motion
 
 - **Themes.** `"high-contrast"` and `"high-contrast-dark"` are built in, and
-  `"auto"` follows the reader's color scheme ([Themes](styling.md#themes)).
+  `"auto"`, the default, follows the page, and with it the reader's color
+  scheme ([Themes](styling.md#themes)).
 - **Direction without color.** Candlesticks that rise are hollow and those
   that fall are filled; lines can take dashes and markers, and points
   shapes ([Marks](marks.md)).

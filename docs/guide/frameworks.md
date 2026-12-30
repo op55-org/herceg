@@ -683,16 +683,17 @@ export default function Page() {
 
 **Set `locale` and `timeZone` in the options** when a page renders on a
 server. A server has no browser to ask: it writes numbers in `"en-US"` and
-times in `"UTC"` where the options set none, draws the `"auto"` theme
-light, gives CSS variables their fallbacks, and measures text with
+times in `"UTC"` where the options set none, draws charts that follow
+their page light, on no background, gives CSS variables their fallbacks, and measures text with
 Helvetica estimates unless given `fonts`. A hydrated chart keeps the
 snapshot's locale and time zone where its options set none, and its
 measurement until its options or size change; a chart mounted again
 without the snapshot (React's strict mode in development mounts each
 component a second time, afresh) takes the browser's language and zone,
-and its labels change. For the same reason, give a `theme` other than
-`"auto"` where the page's look is known, and CSS variables the page's
-values as their fallbacks.
+and its labels change. For the same reason, where the server knows that a
+page is dark (from a cookie, say), give `theme: "dark"` in the options of
+both, or the chart shows in light colors until it hydrates; and give CSS
+variables the page's values as their fallbacks.
 
 `initial` is read when the chart mounts; later values are not. A snapshot of
 another release, or markup or fonts it does not match, is a chart
