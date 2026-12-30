@@ -230,7 +230,9 @@ export type TickOverlap = "show" | "hide" | "stagger" | "wrap";
 export interface TickLabelsSpec {
   /**
    * Degrees clockwise, from -90 (reading up) to 90 (reading down); or
-   * angles tried in order, the first at which the labels fit. @minimum -90 @maximum 90
+   * angles tried in order, the first at which the labels fit. Category names
+   * on an x axis turn by themselves where they fit neither flat nor in
+   * lines. @minimum -90 @maximum 90
    */
   rotation?:
     | number
@@ -238,7 +240,11 @@ export interface TickLabelsSpec {
         /** @minimum -90 @maximum 90 @minItems 1 */
         candidates: readonly number[];
       };
-  /** Overlapping labels: drawn all ("show"), the default for number and time axes, or as `TickOverlap` says. */
+  /**
+   * Overlapping labels: drawn all ("show"), the default for number and time
+   * axes, or as `TickOverlap` says. By default category names are broken
+   * into lines or turned on an x axis, and left out only where they meet even so.
+   */
   overlap?: TickOverlap;
   /** The row of labels, 0 by the axis line and 1 beyond it. @integer @minimum 0 */
   row?: number;

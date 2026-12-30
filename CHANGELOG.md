@@ -74,7 +74,9 @@ as a portable JSON spec. Custom drawing code stays in the application.
   reverse order, then the right and left axes. In an alignment group an
   axis gives way only if the narrowest plot gains width. Reports name
   each omitted axis, and say when a legend had no room.
-- **Axes and legends.** [Order bands](docs/guide/axes-and-legends.md#how-bands-are-ordered)
+- **Axes and legends.** [Category names](docs/guide/axes-and-legends.md#category-names)
+  that do not fit side by side are broken into lines, then turned, before
+  any is left out. [Order bands](docs/guide/axes-and-legends.md#how-bands-are-ordered)
   by a list or by row, set the [finest automatic tick step](docs/guide/axes-and-legends.md#how-fine-automatic-ticks-go),
   or use [weeks and quarters](docs/guide/axes-and-legends.md#weeks-and-quarters)
   with a chart-wide first weekday. [Legends](docs/guide/axes-and-legends.md#legends)

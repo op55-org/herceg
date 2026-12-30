@@ -3,7 +3,14 @@
 // module turns a placement and ticks into the items every renderer draws,
 // and value transitions place the ticks between two scenes the same way.
 
-import { centeredLines, type MeasureText, type TextAt, textItem } from "../layout/text.ts";
+import {
+  centeredLines,
+  type MeasureText,
+  type TextAt,
+  textDepth,
+  textHeight,
+  textItem,
+} from "../layout/text.ts";
 import { strokeKey } from "../scene/grid.ts";
 import type {
   AxisGuide,
@@ -27,7 +34,7 @@ export function axisItems(
   title?: AxisGuide["title"],
   measure?: MeasureText,
 ): GuideItem[] {
-  const { side, paints, gap } = placement;
+  const { side, paints, gap, angle: turn } = placement;
   const items: GuideItem[] = [];
   // Lines fall on pixel centers, so 1-pixel lines are crisp.
   const edge = Math.round(placement.edge) + 0.5;
@@ -50,13 +57,22 @@ export function axisItems(
   const text = (label: string, at: TextAt, paint: TextPaint) =>
     items.push(textItem(label, at, paint, placement.surface, measure));
   // Labels of several lines go down from below the axis, and are centered
-  // on their tick beside it; blank ones draw nothing.
+  // on their tick beside it; turned ones end at it, their ends' top corner
+  // where flat ones hang from; blank ones draw nothing.
   for (const { position, label } of ticks)
     if (label)
       text(
         label,
         below
-          ? { x: position, y: edge + gap, anchor: "middle", baseline: "hanging", angle: 0 }
+          ? turn
+            ? {
+                x: position,
+                y: edge + gap + textDepth(0, textHeight(paints.label), turn) / 2,
+                anchor: "end",
+                baseline: "middle",
+                angle: turn,
+              }
+            : { x: position, y: edge + gap, anchor: "middle", baseline: "hanging", angle: 0 }
           : centeredLines(
               label,
               {

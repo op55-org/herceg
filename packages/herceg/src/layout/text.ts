@@ -465,6 +465,29 @@ export function wrapText(
 }
 
 /**
+ * `line` broken at spaces into lines at most `width` pixels wide in `font`:
+ * `most` of them at most, the last taking the rest, which may then run past
+ * `width`, as a word wider than it does.
+ */
+export function breakLine(
+  line: string,
+  width: number,
+  most: number,
+  measure: MeasureText,
+  font: string,
+): string[] {
+  if (measure(line, font) <= width) return [line];
+  const lines: string[] = [];
+  for (const word of line.split(" ")) {
+    const last = lines.at(-1);
+    if (last !== undefined && (lines.length >= most || measure(`${last} ${word}`, font) <= width))
+      lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+/**
  * A name fitted to `width` pixels, or "" when shortening it would leave
  * fewer than three characters, which say too little to be worth it.
  */
@@ -549,6 +572,12 @@ export function textWidth(text: string, paint: TextPaint, measure: MeasureText):
 export function textHeight(paint: TextPaint, text = ""): number {
   const [top, , bottom] = paint.padding;
   return lineCount(text) * paint.lineHeight + (paint.background ? top + bottom : 0);
+}
+
+/** How far a block `width` wide and `height` tall, turned `angle` degrees, reaches down from its row's start. */
+export function textDepth(width: number, height: number, angle: number): number {
+  const turn = (angle * Math.PI) / 180;
+  return width * Math.abs(Math.sin(turn)) + height * Math.abs(Math.cos(turn));
 }
 
 /**

@@ -521,7 +521,7 @@
         },
         "rotation": {
           "title": "Rotation",
-          "description": "Degrees clockwise, from -90 (reading up) to 90 (reading down); or angles tried in order, the first at which the labels fit.",
+          "description": "Degrees clockwise, from -90 (reading up) to 90 (reading down); or angles tried in order, the first at which the labels fit. Category names on an x axis turn by themselves where they fit neither flat nor in lines.",
           "anyOf": [
             { "type": "number", "minimum": -90, "maximum": 90 },
             {
@@ -541,7 +541,7 @@
         },
         "overlap": {
           "title": "Overlap",
-          "description": "Overlapping labels: drawn all (\"show\"), the default for number and time axes, or as `TickOverlap` says.",
+          "description": "Overlapping labels: drawn all (\"show\"), the default for number and time axes, or as `TickOverlap` says. By default category names are broken into lines or turned on an x axis, and left out only where they meet even so.",
           "$ref": "#/$defs/TickOverlap"
         },
         "row": {
@@ -11572,7 +11572,7 @@
       "properties": {
         "rotation": {
           "title": "Rotation",
-          "description": "Degrees clockwise, from -90 (reading up) to 90 (reading down); or angles tried in order, the first at which the labels fit.",
+          "description": "Degrees clockwise, from -90 (reading up) to 90 (reading down); or angles tried in order, the first at which the labels fit. Category names on an x axis turn by themselves where they fit neither flat nor in lines.",
           "anyOf": [
             { "type": "number", "minimum": -90, "maximum": 90 },
             {
@@ -11592,7 +11592,7 @@
         },
         "overlap": {
           "title": "Overlap",
-          "description": "Overlapping labels: drawn all (\"show\"), the default for number and time axes, or as `TickOverlap` says.",
+          "description": "Overlapping labels: drawn all (\"show\"), the default for number and time axes, or as `TickOverlap` says. By default category names are broken into lines or turned on an x axis, and left out only where they meet even so.",
           "$ref": "#/$defs/TickOverlap"
         },
         "row": {

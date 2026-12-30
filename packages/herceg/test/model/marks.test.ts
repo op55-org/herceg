@@ -101,20 +101,6 @@ describe("bar", () => {
     expect(inspection.points.map((p) => p.value)).toEqual([30, 15]);
   });
 
-  it("thins category labels that would overlap", () => {
-    const many = table({
-      name: Array.from({ length: 200 }, (_, i) => `category ${i}`),
-      v: new Float64Array(200).fill(1),
-    });
-    const { scene } = build({ marks: [bar(many, { x: "name", y: "v" })] });
-    const ticks = scene.panels[0]!.axes.find((a) => a.side === "bottom")!.ticks;
-    expect(ticks.length).toBeLessThan(20);
-    for (let i = 1; i < ticks.length; i++) {
-      const gap = ticks[i]!.position - ticks[i - 1]!.position;
-      expect(gap).toBeGreaterThan(estimateText(ticks[i - 1]!.label, "12px sans-serif"));
-    }
-  });
-
   it("cannot share a categorical axis with numeric marks", () => {
     const mixed = table({ name: ["a"], x: [1], v: [1] });
     expect(() =>

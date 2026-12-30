@@ -670,6 +670,7 @@ def font_collision_chart():
         width=280,
         height=200,
         theme={"style": {"text": {"font": "Fixture"}}},
+        guides=[hg.axis("x", labels=hg.TickLabels(overlap="hide"))],
     ).bar(x="x", y="y")
 
 

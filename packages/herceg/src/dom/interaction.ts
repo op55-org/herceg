@@ -5203,9 +5203,11 @@ function labelBoxes(
   { textBox }: PickModule,
 ): readonly LabelBox[] {
   const texts = axis.items.filter((item): item is TextItem => item.type === "text");
-  return axis.ticks.flatMap(({ value, label }, k) => {
-    const item = texts[k];
-    return item && label
+  // Blank labels draw no item.
+  let k = 0;
+  return axis.ticks.flatMap(({ value, label }) => {
+    const item = label ? texts[k++] : undefined;
+    return item
       ? [
           {
             layer: "major",

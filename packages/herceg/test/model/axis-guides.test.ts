@@ -394,21 +394,23 @@ describe("tick labels", () => {
   });
 
   it("turn labels and keep room for them", () => {
-    const plain = build({ marks: [bar(names, { x: "name", y: "v" })] }, 300);
-    const { scene } = build(
-      {
-        marks: [bar(names, { x: "name", y: "v" })],
-        guides: [axis({ scale: "x", labels: { rotation: -45 } })],
-      },
-      300,
-    );
+    const at = (rotation: number) =>
+      build(
+        {
+          marks: [bar(names, { x: "name", y: "v" })],
+          guides: [axis({ scale: "x", labels: { rotation } })],
+        },
+        300,
+      );
+    const flat = at(0);
+    const { scene } = at(-45);
     const labels = texts(sideOf(scene, "bottom"));
     expect(labels.length).toBe(4);
     for (const label of labels) {
       expect(label.angle).toBe(-45);
       expect(label.anchor).toBe("end");
     }
-    expect(scene.panels[0]!.plot.height).toBeLessThan(plain.scene.panels[0]!.plot.height - 20);
+    expect(scene.panels[0]!.plot.height).toBeLessThan(flat.scene.panels[0]!.plot.height - 20);
   });
 
   it("keep room for turned labels as zooming lengthens them", () => {

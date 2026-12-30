@@ -631,8 +631,9 @@ class TickLabels:
     -90 to 90 (a list tries each angle in turn, keeping the first at which
     labels fit), what
     labels that would overlap do (``overlap``: ``"show"``, ``"hide"``,
-    ``"stagger"``, ``"wrap"``), their ``row`` (0 by the axis line, 1
-    beyond), ``priority`` where they overlap, and whether labels repeating
+    ``"stagger"``, ``"wrap"``; category names on an x axis are by default
+    broken into lines or turned until all fit), their ``row`` (0 by the axis
+    line, 1 beyond), ``priority`` where they overlap, and whether labels repeating
     the one before them show (``duplicates``). On time axes the first label
     is written whole, with its year and a time of day's date ("Feb 2024 |
     Mar | Apr"), so the axis says which year and day it shows;

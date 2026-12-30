@@ -321,6 +321,20 @@ the model's `lacks` adds state only the compiler's legends read
   labels to it; an x axis keeps rows from the plot outward while their
   depth, with the gap the axis draws, fits, tries only rotations that fit,
   and cuts wrapped lines, so the plot's edge is exact.
+- **Category names along x** (`model/category-names.ts`) are flat, in lines,
+  or turned: `namesFit` says whether a way fits bands of a width, from the
+  widest name (measured once per band list), the names' words, and a line's
+  height. A scene starts with the first way that would fit plots as wide as
+  the chart could make them. Once the plots are placed with it, and before
+  anything is drawn, a way that does not fit them gives way to the next, and
+  the scene is laid out again; so each way is judged with its own margins,
+  and the last, which leaves names out, fits any. While a layout and its
+  names stay, a scene starts with the last one's way, as margins stay; after
+  a resize, a way before the last one's needs a tenth more room. Names stay
+  flat where they would leave the plots under 48 px of height, or panels no
+  place. `planNames` writes them (`AxisPlan.angle`), for the model's own axis
+  and for axes the guides list whose labels say nothing of it
+  (`CompiledAxes.names`).
 - **Category names along y** are written from the bands' texts, shortened
   to a share of the chart's width (`AxisPlan.most`) or to a wider room. They
   thin from the interval a line each needs (`AxisPlan.every`), one band more

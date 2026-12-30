@@ -207,6 +207,8 @@ export interface RowSpace {
   /** The room under a plot before the x labels' line of text. */
   xLabels: number;
   lineHeight: number;
+  /** A line of x labels' height, which the whitespace between rows follows however deep they are. */
+  line: number;
   /** An x title's room. */
   xTitle: number;
 }
@@ -223,17 +225,17 @@ export interface RowSpace {
  */
 export function rowGap(grid: PanelGrid, panels: number, space: RowSpace): number {
   const { rows, columns, header, between } = grid;
-  const { xBetween, ownX, showX, xLabels, lineHeight, xTitle } = space;
+  const { xBetween, ownX, showX, xLabels, lineHeight, line, xTitle } = space;
   // A gap given replaces the whitespace, beyond what labels take.
   const gap = grid.gap?.row;
   if (rows <= 1) return 0;
   const title = ownX || between ? xTitle : 0;
   if ((xBetween || between) && showX)
-    return xLabels + lineHeight + title + (gap ?? (header ? 8 : Math.ceil(lineHeight / 2) + 4));
-  if (!header) return gap ?? lineHeight + 10;
+    return xLabels + lineHeight + title + (gap ?? (header ? 8 : Math.ceil(line / 2) + 4));
+  if (!header) return gap ?? line + 10;
   const aboveEmpty = showX && panels % columns !== 0;
   if (aboveEmpty) return xLabels + lineHeight + title + (gap ?? 8);
-  return gap ?? Math.ceil(lineHeight / 2) + 8;
+  return gap ?? Math.ceil(line / 2) + 8;
 }
 
 /**

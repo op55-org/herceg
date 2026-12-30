@@ -450,14 +450,16 @@ describe("named value axes", () => {
       line(regions, { x: "region", y: "margin", axis: "margin", ...(panel && { panel }) }),
     ];
     const yAxes: ChartConfig["yAxes"] = [{ name: "margin", place: { side: "left" } }];
+    // Names kept flat, whose ends reach furthest.
+    const guides = [axisGuide({ scale: "x", labels: { overlap: "hide" } })];
     for (const width of [180, 200, 240]) {
-      const { model, scene } = build({ marks: marks(), yAxes }, width);
+      const { model, scene } = build({ marks: marks(), yAxes, guides }, width);
       const plot = scene.panels[0]!.plot.width;
       // Either the plot keeps its least width, or every axis that could give way has.
       if (plot < 48) expect(omittedAxes(model)).toEqual(["margin"]);
       if (omittedAxes(model).length === 0) expect(plot).toBeGreaterThanOrEqual(48);
     }
-    const { model, scene } = build({ marks: marks(), yAxes }, 180);
+    const { model, scene } = build({ marks: marks(), yAxes, guides }, 180);
     expect(omittedAxes(model)).toEqual(["margin"]);
     expect(axisOf(scene, "margin")).toBeUndefined();
     // Two columns of subplots, each with its own margin axis.
@@ -465,6 +467,7 @@ describe("named value axes", () => {
       panels: panels([{ id: "a" }, { id: "b" }], grid({ columns: 2 })),
       marks: [...marks("a"), ...marks("b")],
       yAxes,
+      guides,
     };
     // Narrow, its cells could not hold the stacks: the margin axes give way before the layout fails.
     for (const [width, omitted] of [

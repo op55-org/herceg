@@ -1445,6 +1445,8 @@ export interface AxisPlacement {
    * tick marks as long as the default x axes'.
    */
   readonly gap: number;
+  /** The angle an x axis' category names are turned to (-45, -90), ending at their ticks; flat without it. */
+  readonly angle?: number | undefined;
   /** What the labels and title are drawn on, for their halos: the chart's background. */
   readonly surface: string;
   readonly paints: {

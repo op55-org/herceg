@@ -72,6 +72,12 @@ export interface AxisPlan {
   every?: number | undefined;
   most?: number | undefined;
   /**
+   * For an axis of categories along x whose names do not fit flat on a line
+   * each: the angle its labels are drawn at (0 for names broken into
+   * lines), which write every name they keep (`planNames`).
+   */
+  angle?: number | undefined;
+  /**
    * Where its first label is written whole (a time axis' year and day),
    * that label as the others are written (`TickPlan.lead`), which axes
    * write in its place where a room or the chart's edge leaves no space
@@ -625,27 +631,23 @@ export function wholeCount(count: number, pixels: number): number {
 }
 
 /**
- * A band axis over `bands`, labeled with their texts where they have them
- * (its scale's categories stay their labels). Labels are thinned to every
- * k-th band so neighbors do not overlap: `size` is the room the largest
- * label takes along the axis (for horizontal labels their width, for
- * vertical ones a line height). Vertical ones, written in `paint`, are
- * shortened to `most` pixels as `measure` measures them, and thinned
- * further where those of several lines, or in tall boxes, would meet.
+ * A band axis along y over `bands`, labeled with their texts (its scale's
+ * categories stay their labels) in `paint`, shortened to `most` pixels as
+ * `measure` measures them. Labels are thinned to every k-th band so that
+ * neighbors, with all their lines and boxes, do not meet.
  */
 export function planBandAxis(
   bands: AxisBands,
   range: readonly [number, number],
   padding: number,
-  size: number,
-  paint?: TextPaint,
-  most?: number,
-  measure?: MeasureText,
+  paint: TextPaint,
+  most: number,
+  measure: MeasureText,
 ): AxisPlan {
   const { labels, texts } = bands;
   const scale = new BandScale(labels, range, padding);
   const step = Math.max(1e-9, Math.abs(scale.step));
-  const every = Math.max(1, Math.ceil((size + 6) / step));
+  const every = Math.max(1, Math.ceil((paint.lineHeight + 6) / step));
   // Each is written once, to find whether it meets another and as it is drawn.
   const names: string[] = [];
   for (let apart = every; ; apart++) {
@@ -655,8 +657,8 @@ export function planBandAxis(
     let end = Number.NEGATIVE_INFINITY;
     for (let i = 0; i < labels.length; i += apart) {
       ticks.push(i);
-      names[i] ??= paint ? fitText(texts[i]!, most!, measure!, paint.css) : texts[i]!;
-      if (paint && names[i]) {
+      names[i] ??= fitText(texts[i]!, most, measure, paint.css);
+      if (names[i]) {
         const half = textHeight(paint, names[i]) / 2;
         meet ||= i * step - half < end;
         end = i * step + half;

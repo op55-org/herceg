@@ -729,8 +729,8 @@ beside each row's last panel needs rows that share y.
 
 | `labels` (Python `hg.TickLabels`) | Means |
 | --- | --- |
-| `rotation` | Degrees clockwise from -90 to 90 (`-45` reads upward to its tick), or `{ candidates: [0, -45, -90] }`: the first at which neighbors do not overlap. x axes. |
-| `overlap` | `"show"` (default: every label at its tick, automatic ticks at an interval their labels [fit](#automatic-ticks-and-their-labels)), `"hide"` (every n-th label kept, blank ones not counted), and on x axes `"stagger"` (alternate rows) and `"wrap"` (at spaces, three lines at most). The last three keep the count's interval. Category axes keep every n-th by default. |
+| `rotation` | Degrees clockwise from -90 to 90 (`-45` reads upward to its tick), or `{ candidates: [0, -45, -90] }`: the first at which neighbors do not overlap. x axes; category names turn by themselves ([below](#category-names)). |
+| `overlap` | `"show"` (default: every label at its tick, automatic ticks at an interval their labels [fit](#automatic-ticks-and-their-labels)), `"hide"` (every n-th label kept, blank ones not counted), and on x axes `"stagger"` (alternate rows) and `"wrap"` (at spaces, three lines at most). The last three keep the count's interval. [Category names](#category-names) go their own way by default. |
 | `row` | 0 by the axis line, 1 beyond it: rows for layers. x axes. |
 | `priority` | Which labels of a row stay where they collide: the higher. |
 | `duplicates` | `"hide"` (default) or `"show"` a label repeating the one before. |
@@ -742,6 +742,37 @@ beside each row's last panel needs rows that share y.
 Flat labels stand at their ticks as `style.tickLabel` aligns them (`align`
 on x, `verticalAlign` on y). A format's `"\n"` writes a label in lines, laid
 out as one block in every `overlap` mode ([lines](#titles-and-padding)).
+
+### Category names
+
+Names on an x axis are written the first of these ways at which every name
+fits, whatever the chart's width:
+
+1. flat, on a line each;
+2. broken at spaces, into three lines at most;
+3. turned by 45 degrees (`rotation: -45`);
+4. turned by 90 degrees (`rotation: -90`).
+
+Turned names longer than 30% of the chart's height (48 px at least) are
+shortened with an ellipsis. Names are left out only where bands are narrower
+than a line of text: then every second is written, turned. Where that is not
+enough, or where as many fit flat, names are flat, as many as fit. They also
+stay flat, some left out, where the chart is too low to leave its plots 48 px
+beside turned ones. Tooltips and the keyboard read every name whole.
+
+Panels sharing the axis write its names alike, and a live chart goes back to
+an earlier way only once names fit it with some room to spare. An axis whose
+`labels` give `rotation`, `overlap`, or `inside` does as they say instead:
+
+```ts
+axis({ scale: "x", labels: { overlap: "hide" } }) // flat, those that would meet left out
+axis({ scale: "x", labels: { rotation: -90 } })   // always turned
+// Python: hg.axis("x", labels=hg.TickLabels(rotation=-90))
+// Spec:   { "type": "axis", "scale": "x", "labels": { "rotation": -90 } }
+```
+
+A [`room`](#axes) limits how deep names go; one that leaves them less than
+48 px keeps them from turning. Bands of numbers or times thin as other ticks do.
 
 Category names beside a y axis wider than 30% of the chart's width (48 px at
 least) are shortened with an ellipsis, in every `overlap` mode; tooltips and

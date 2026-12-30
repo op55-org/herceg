@@ -1188,7 +1188,7 @@ export function compiledAxes(
             add(
               { position: plan.scale.map(t), value: t, label: plan.labels[k] ?? "" },
               paint,
-              0,
+              plan.angle ?? 0,
               "below",
             );
           });
@@ -1198,6 +1198,22 @@ export function compiledAxes(
         if (axis.side === "top" && drawsIn(axis, state, i))
           addAll(axis, placedLayers(kit, axis, state, i, over(state, axis, i, plan)));
       return lo > hi ? undefined : [lo, hi];
+    },
+    names(state, i) {
+      const axis = listed.find((one) => one.scale === "x" && one.layers[0]!.planned);
+      if (!axis || (axis.home && !changed("x"))) return undefined;
+      const { labels } = axis.layers[0]!;
+      if (!labels || !(axis.home ? state.labeled.x[i] : axis.show && drawsIn(axis, state, i)))
+        return false;
+      const paint = baseLabel(kit, axis, state.styles, i);
+      const gap = axis.home ? state.xGap(i) : kit.tickLabelGap(paint.size);
+      const most = roomIn(axis, i)?.max ?? Number.POSITIVE_INFINITY;
+      const asked = labels.inside || labels.rotation !== undefined || labels.overlap !== undefined;
+      return {
+        paint,
+        most: asked ? 0 : most - firstRow(labels, gap, axis.layers) - past(kit, paint),
+        above: axis.above,
+      };
     },
     fits(state, planOf) {
       const taken = depths(state, (axis, i) => over(state, axis, i, planOf(i)));
@@ -1701,7 +1717,9 @@ export function layered(
     // along y at the bands that keep them apart where they are drawn, and
     // turned or kept-apart ones chosen among all.
     const categories = !!plan && !plan.context && layer.id === "major";
-    const names = categories && plan.texts;
+    // An x axis writes them as the model arranged them, unless its labels' settings say how they lie.
+    const arranged = categories && plan.angle !== undefined;
+    const names = categories && !arranged && plan.texts;
     if (plan) {
       const own =
         layer.planned || categories
@@ -1783,7 +1801,10 @@ export function layered(
           past(kit, label, turn) <=
         room + 0.5;
       const fits = room < Number.POSITIVE_INFINITY ? holds(ticks) : undefined;
-      let turned = angleOf(kit, labels, ticks, label, measure, run, flat, fits);
+      let turned =
+        arranged && plan.angle
+          ? { angle: plan.angle, thin: false }
+          : angleOf(kit, labels, ticks, label, measure, run, flat, fits);
       // A first label written whole whose row the room cannot hold is
       // written as the others are, where the row then fits.
       if (fits && lead !== undefined && !fits(turned.angle)) {
@@ -2395,23 +2416,12 @@ function wrapped(
     k++;
     const near = [labelled[k - 1], labelled[k + 1]].filter((other) => other !== undefined);
     const room = Math.min(...near.map((other) => Math.abs(other.position - tick.position))) - PAD;
-    const lines: string[] = [];
-    for (const line of tick.label.split("\n")) {
-      const from = lines.length;
-      const words = room > 0 && measure(line, css) > room ? line.split(" ") : [line];
-      for (const word of words) {
-        const last = lines.length > from ? lines.at(-1) : undefined;
-        if (
-          last !== undefined &&
-          (lines.length - from >= WRAPPED || measure(`${last} ${word}`, css) <= room)
-        )
-          lines[lines.length - 1] = `${last} ${word}`;
-        else lines.push(word);
-      }
-    }
+    const width = room > 0 ? room : Number.POSITIVE_INFINITY;
+    const lines = tick.label
+      .split("\n")
+      .flatMap((line) => kit.breakLine(line, width, WRAPPED, measure, css));
     if (most !== undefined && lines.length > most) {
       lines.length = most;
-      const width = room > 0 ? room : Number.POSITIVE_INFINITY;
       const last = kit.fitText(lines[most - 1]!, width, measure, css, true);
       if (measure(last, css) > width) return { ...tick, label: "" };
       lines[most - 1] = last;
@@ -2445,9 +2455,7 @@ function labelDepth(
   measure: MeasureText,
 ): number {
   const height = kit.textHeight(label, text);
-  if (!angle) return height;
-  const { cos, sin } = turned(angle);
-  return kit.textWidth(text, label, measure) * sin + height * cos;
+  return angle ? kit.textDepth(kit.textWidth(text, label, measure), height, angle) : height;
 }
 
 /** Each row's depth: the deepest of the layers labeled in it, their lanes included. */

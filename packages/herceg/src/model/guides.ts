@@ -28,12 +28,14 @@ import { fromWall, toWall } from "../format/zone.ts";
 import type { ChartAxisOptions } from "../guides/options.ts";
 import { aligned } from "../layout/place.ts";
 import {
+  breakLine,
   centeredLines,
   fitText,
   isEllipsis,
   type MeasureText,
   shapedMeasure,
   struckThrough,
+  textDepth,
   textHalo,
   textHeight,
   textItem,
@@ -163,7 +165,9 @@ export const GUIDE_KIT = {
   fitText,
   isEllipsis,
   wrapText,
+  breakLine,
   centeredLines,
+  textDepth,
   textWidth,
   textHeight,
   shapedMeasure,
@@ -514,6 +518,17 @@ export interface CompiledAxes {
     drawn: DrawnAxes,
     own: OwnScales | undefined,
   ): MovingAxes;
+  /**
+   * How the listed axis drawing x's plan writes panel `i`'s category names:
+   * their paint, the most pixels they may take from the axis' line, `gap`
+   * from it by default (none where its labels' settings say how they lie,
+   * or they are inside the plot), and whether they are above the plot;
+   * false where it writes none, undefined where the model's axis does.
+   */
+  names(
+    state: AxesState,
+    i: number,
+  ): { paint: TextPaint; most: number; above: boolean } | false | undefined;
   /**
    * Whether the room `across` kept fits the x axes as panel `i`'s x plan,
    * `planOf(i)`, labels them, and the reach it gave fits the y labels as

@@ -28,6 +28,7 @@ import {
   KEPT_WIDTHS,
   lineCount,
   type MeasureText,
+  textDepth,
   textHeight,
   textItem,
   textWidth,
@@ -135,6 +136,16 @@ import {
   valueFormatter,
 } from "./axis.ts";
 import { axisGuide, TICK } from "./axis-guide.ts";
+import {
+  type AxisNames,
+  depthOf,
+  fitNames,
+  type NamesFit,
+  nameRoom,
+  namesFit,
+  planNames,
+  THINNED,
+} from "./category-names.ts";
 import type { Facet } from "./facet.ts";
 import { type CompiledFeatures, type FeatureCompiler, needsFeatures } from "./features.ts";
 import {
@@ -666,6 +677,9 @@ const NO_AXES: readonly never[] = Object.freeze([]);
 
 const sharedAxis = (name: string) => name === "left" || name === "right";
 
+/** Whether `error` says that what the chart must draw does not fit its size. */
+const failed = (error: unknown) => error instanceof ChartError && error.code === "layout-failed";
+
 /** The position scales, in the order events list their instances. */
 export const SCALES = ["x", "y", "yRight"] as const;
 
@@ -862,6 +876,8 @@ export class ChartModel {
   #labeled = false;
   #margins: Margins = { left: 0, right: 0, columnGap: 0 };
   #layoutKey = "";
+  /** How x's category names were written last, by the key of the scale's instance. */
+  #names: ReadonlyMap<string, NamesFit & Pick<AxisNames, "texts">> = new Map();
   /** Value axes the last scene's width left out, as marks name them. */
   #yielded: readonly string[] = NO_AXES;
   /** Whether the last scene left a legend out that would take more than its share. */
@@ -2082,7 +2098,13 @@ export class ChartModel {
     const draw = (caption = false, yieldShared = false): Scene => {
       const build = () => this.#sceneOf(measure, clouds, { caption, yieldShared });
       if (!this.alignFloors) return this.#readings.in(page, build);
-      const kept = [this.#margins, this.#layoutKey, this.#yielded, this.#yieldedFloors] as const;
+      const kept = [
+        this.#margins,
+        this.#layoutKey,
+        this.#yielded,
+        this.#yieldedFloors,
+        this.#names,
+      ] as const;
       const restoreMargins = this.#panels?.saveMargins?.();
       this.#refused = undefined;
       let scene: Scene | undefined;
@@ -2097,7 +2119,7 @@ export class ChartModel {
       const refused = this.#refused;
       if (!refused) return scene!;
       // A rejected attempt must not become the retry's grow-only history.
-      [this.#margins, this.#layoutKey, this.#yielded, this.#yieldedFloors] = kept;
+      [this.#margins, this.#layoutKey, this.#yielded, this.#yieldedFloors, this.#names] = kept;
       restoreMargins?.();
       const floors = this.alignFloors;
       this.alignFloors = NO_FLOORS;
@@ -2284,8 +2306,9 @@ export class ChartModel {
   /**
    * The scene; `again` says what it is laid out again for: the guides'
    * axes (see `CompiledAxes.fits`), legends beside panels, how many
-   * times (see `PanelPlacement.again`), or marks' labels outside the plots
-   * wider than their tracks (see `#furniture`).
+   * times (see `PanelPlacement.again`), marks' labels outside the plots
+   * wider than their tracks (see `#furniture`), or x's category names, in
+   * the ways `names` says.
    */
   #sceneOf(
     measure: MeasureText,
@@ -2297,6 +2320,7 @@ export class ChartModel {
       insets?: number;
       caption?: boolean;
       yieldShared?: boolean;
+      names?: readonly NamesFit[];
     } = {},
   ): Scene {
     const config = this.#config;
@@ -2836,6 +2860,8 @@ export class ChartModel {
       placement?.labels("x", true, xGroupAt, xEligible, config.x?.repeat, xBetween) ?? xEligible;
     const labelsX = (i: number) => xOuter[i]!;
     const showX = xOuter.includes(true);
+    /** How panel `i`'s axis of scale `axis` writes its tick labels. */
+    const tickPaint = (axis: string, i: number) => styles.axisText("tickLabel", axis, i);
     // Room under the plot before the x labels' line of text: more for large
     // text, whose labels sit further below the axis, and below the reach of
     // y labels' boxes, which would cover the first and last.
@@ -2852,17 +2878,11 @@ export class ChartModel {
         yBoxed || paint.background ? yReachAll + 2 + (paint.lineHeight - paint.size) / 2 : 0,
       );
     const xLabels = TICK + GAP + Math.max(...xLabelPaints.map(xGap)) - tickLabelGap(0);
-    // Category labels of several lines take their lines' room. Number and
-    // time labels are planned after it is kept: the guides lay out those a
-    // format writes in lines (see `CompiledAxes`).
-    let xLines = 1;
-    for (const i of xShown)
-      if (xContexts[xGroupAt[i]!]!.type === "band")
-        for (const label of bandsOf("x", i).texts)
-          if (label.includes("\n")) xLines = Math.max(xLines, lineCount(label));
-    const xLineHeight =
-      tallest(xLabelPaints) +
-      (xLines - 1) * Math.max(...xLabelPaints.map((paint) => paint.lineHeight));
+    // The room their text takes: a line, or as category names are written
+    // (below). Number and time labels are planned after it is kept: the
+    // guides lay out those a format writes in lines (see `CompiledAxes`).
+    const xLine = tallest(xLabelPaints);
+    let xLineHeight = xLine;
     const xTicks = (context: AxisContext, size: number) => tickCountOf(context, size, true);
     // Axes the guides list take room of their own: rows and turned labels
     // below the plots, axes above and beside them (see CompiledAxes).
@@ -2910,7 +2930,7 @@ export class ChartModel {
         const h = xGroupAt[i]!;
         const context = xContexts[h]!;
         return context.type === "band"
-          ? planBandAxis(bandsOf("x", i), [0, pixels], 0, 0)
+          ? planCategoriesX(h, [0, pixels])
           : planAxis(context, xDomains[h]!, [0, pixels], xTicks(context, pixels), xLone[h]);
       },
     });
@@ -2937,6 +2957,76 @@ export class ChartModel {
       }
       return paints.length > 0 ? labelsMeet(paints, measure, axis === "x") : undefined;
     };
+    // Avoid layout jitter while data streams: margins grow at once but only
+    // shrink when the size or configuration changes.
+    const layoutKey = `${width}x${height}`;
+    const lastKey = this.#layoutKey;
+    const sameLayout = layoutKey === lastKey;
+    // x's category names, for each instance of the scale: what its panels write.
+    const naming = guided && xContexts.some(({ type }) => type === "band") && axesState([], []);
+    // Names between rows of panels share the height.
+    const nameDepth = nameRoom(height / (xBetween ? Math.ceil(panelCount / columns) : 1));
+    let namesAbove = false;
+    const xNames = xContexts.map(({ type }, h): AxisNames | undefined => {
+      if (type !== "band") return undefined;
+      const list = bandsOf("x", xGroupAt.indexOf(h));
+      const { texts } = list;
+      let paint = theme.style.tickLabel;
+      let widest = 0;
+      let room = numericBands(list) ? 0 : Number.POSITIVE_INFINITY;
+      for (const i of panelIndexes) {
+        if (xGroupAt[i] !== h) continue;
+        const listed = naming ? guided.names(naming, i) : undefined;
+        if (listed === false || (!listed && !labelsX(i))) continue;
+        const own = listed || { paint: tickPaint("x", i), most: room };
+        namesAbove ||= !!listed && listed.above;
+        // Of the styles they are written in, the widest decides.
+        const wide =
+          textWidth("", own.paint, measure) + this.#widest(texts, measure, own.paint.css);
+        if (wide > widest) [paint, widest] = [own.paint, wide];
+        room = Math.min(room, own.most);
+      }
+      // Names nothing writes have nowhere to go.
+      if (!widest) room = 0;
+      const lines = texts.reduce((most, text) => Math.max(most, lineCount(text)), 1);
+      return { texts, paint, measure, widest, lines, room, most: Math.min(room, nameDepth) };
+    });
+    const planCategoriesX = (
+      h: number,
+      range: readonly [number, number],
+      edge?: number,
+    ): AxisPlan =>
+      planNames(
+        xNames[h]!,
+        bandsOf("x", xGroupAt.indexOf(h)),
+        range,
+        padding("x"),
+        nameFits[h]!.way,
+        edge,
+      );
+    // The ways they are written: the last scene's while its layout and names
+    // stay, else the first that may fit, over plots as wide as the chart
+    // could make them. Where one does not fit the plots placed with it, the
+    // scene is laid out again with the next (below), so that each way is
+    // judged with its own margins.
+    const heldWay = (h: number) => (lastKey && this.#names.get(xKeys[h]!)?.way) || 0;
+    const stepOf = (h: number, size: number) => size / (xNames[h]!.texts.length + padding("x"));
+    const widestPlot = (width - head.left - head.right) / (placement?.cells ? 1 : columns);
+    const nextFit = (names: AxisNames, h: number, way: number) =>
+      fitNames(names, stepOf(h, widestPlot), heldWay(h), way);
+    const nameFits =
+      again.names ??
+      xNames.map((names, h): NamesFit => {
+        if (!names) return { way: 0, depth: 0 };
+        const last = this.#names.get(xKeys[h]!);
+        return sameLayout && last?.texts === names.texts ? last : nextFit(names, h, 0);
+      });
+    const relay = (names: readonly NamesFit[]) => {
+      this.#layoutKey = lastKey;
+      this.#refused = undefined;
+      return this.#sceneOf(measure, clouds, { ...again, names });
+    };
+    for (const i of xShown) xLineHeight = Math.max(xLineHeight, nameFits[xGroupAt[i]!]!.depth);
     // What the guides read of the scene before y is planned.
     const rightLabeled = ySides.find(({ axis }) => axis === "yRight")?.labeled ?? [];
     const guidesState = guided && axesState(leftSide.labeled, rightLabeled);
@@ -2982,10 +3072,6 @@ export class ChartModel {
         (showX ? xLabels + xLabelHeight + xTitle : 0) + (head.auto("bottom") ? (showX ? 2 : 4) : 0),
         yReach,
       ) + head.lift;
-    // Avoid layout jitter while data streams: margins grow at once but only
-    // shrink when the size or configuration changes.
-    const layoutKey = `${width}x${height}`;
-    const sameLayout = layoutKey === this.#layoutKey;
     // A change of view playing keeps the margins of the view it ends at,
     // planned on its first frame: passing tick labels move nothing, and are
     // never kept for later scenes.
@@ -3004,8 +3090,7 @@ export class ChartModel {
       try {
         return place();
       } catch (error) {
-        if (!floors || !(error instanceof ChartError && error.code === "layout-failed"))
-          throw error;
+        if (!floors || !failed(error)) throw error;
         const asked = along === "wide" ? floors[0]! + floors[1]! : floors[2]! + floors[3]!;
         this.#refused = [asked, (along === "wide" ? width : height) - asked, along];
         throw error;
@@ -3030,6 +3115,7 @@ export class ChartModel {
           showX,
           xLabels,
           lineHeight: xLabelHeight,
+          line: xLine,
           xTitle,
         },
         head: chartHead,
@@ -3049,7 +3135,18 @@ export class ChartModel {
         strip: held,
         room: this,
       }) ?? { ys: [top], hs: [Math.max(10, height - top - below - strip)], top, strip };
-    let placed = holding("tall", () => placeY(top, below, head));
+    // Names of more than a line leave the plots the least height, or stay flat.
+    const arranged = nameFits.some(({ way }) => way > 0 && way < THINNED);
+    const flatten = () =>
+      relay(nameFits.map((fit, h) => (xNames[h] ? nextFit(xNames[h], h, THINNED) : fit)));
+    let placed: ReturnType<typeof placeY>;
+    try {
+      placed = holding("tall", () => placeY(top, below, head));
+    } catch (error) {
+      if (arranged && failed(error)) return flatten();
+      throw error;
+    }
+    if (arranged && Math.max(...placed.hs) < LEAST_PLOT) return flatten();
     // What the plots' envelope leaves above and below them.
     const envelopeY = (ys: readonly number[], hs: readonly number[]) => [
       Math.min(...ys),
@@ -3080,8 +3177,6 @@ export class ChartModel {
     const plotHeight = plotHs[0]!;
     const tickCount = (spec: AxisOptions | undefined, size: number) =>
       tickCountOf({ spec } as AxisContext, size, false);
-    /** How panel `i`'s axis of scale `axis` writes its tick labels. */
-    const tickPaint = (axis: string, i: number) => styles.axisText("tickLabel", axis, i);
     /**
      * A continuous axis over `range` (`pixels` long) from `base`, found as
      * `source` says, with `count` ticks. Domains and views set are shown as
@@ -3171,9 +3266,8 @@ export class ChartModel {
         bandsOf("y", i),
         upward ? [y + size, y] : [y, y + size],
         padding("y"),
-        paint.lineHeight,
         paint,
-        Math.max(48, Math.round(width * 0.3)),
+        nameRoom(width),
         measure,
       );
     };
@@ -3304,24 +3398,9 @@ export class ChartModel {
     // Each x group is planned over its narrowest panel with axes, so what
     // marks draw past their values fits in every panel.
     let groupWidths: number[] = [];
-    // Each x group's plan for panels `plotWidth` wide, the first starting at `left`.
-    const planCategoriesX = (h: number, range: readonly [number, number]): AxisPlan => {
-      const first = xGroupAt.indexOf(h);
-      // Spaced for the widest of the group's labels drawn, in their styles
-      // and boxes.
-      const widest = Math.max(
-        0,
-        ...xShown
-          .filter((i) => xGroupAt[i] === h)
-          .map((i) => {
-            const paint = tickPaint("x", i);
-            const [, right, , left] = paint.background ? paint.padding : [0, 0, 0, 0];
-            return this.#widest(bandsOf("x", first).texts, measure, paint.css) + left + right;
-          }),
-      );
-      return planBandAxis(bandsOf("x", first), range, padding("x"), widest);
-    };
-    // A domain other than the group's, as a navigator's strip plans the unzoomed one.
+    // Each x group's plan for panels `plotWidth` wide, the first starting at
+    // `left`; over a domain other than the group's, as a navigator's strip
+    // plans the unzoomed one.
     const planX = (
       plotWidth: number,
       h: number,
@@ -3390,18 +3469,22 @@ export class ChartModel {
         const plan = sizedPlan(h, size);
         const { scale, ticks, labels } = plan;
         const last = ticks.length - 1;
-        // Labels are centered on their ticks, with their boxes, the
-        // furthest of them whichever they are (a long one inside, the
-        // first on the right where the domain runs down); axes the guides
-        // list say where theirs reach.
+        // Labels are centered on their ticks (turned names end at them),
+        // with their boxes, the furthest of them whichever they are (a long
+        // one inside, the first on the right where the domain runs down);
+        // axes the guides list say where theirs reach.
         const ofEnds = (): [number, number] | undefined => {
           let [lo, hi] = [Infinity, -Infinity];
           ticks.forEach((tick, k) => {
             // Blank labels (a log axis' unlabelled ticks) draw nothing.
             if (!labels[k]) return;
             const at = scale.map(tick);
-            const half = textWidth(labels[k], paint, measure) / 2;
-            [lo, hi] = [Math.min(lo, at - half), Math.max(hi, at + half)];
+            const size = textWidth(labels[k], paint, measure);
+            const half = plan.angle
+              ? textDepth(0, textHeight(paint), 90 + plan.angle) / 2
+              : size / 2;
+            const back = plan.angle ? textDepth(size, 0, 90 + plan.angle) + half : half;
+            [lo, hi] = [Math.min(lo, at - back), Math.max(hi, at + half)];
           });
           return lo <= hi ? [lo, hi] : undefined;
         };
@@ -3548,7 +3631,7 @@ export class ChartModel {
         try {
           return placeAcross(floors);
         } catch (error) {
-          if (!(error instanceof ChartError && error.code === "layout-failed")) throw error;
+          if (!failed(error)) throw error;
           return undefined;
         }
       };
@@ -3603,6 +3686,19 @@ export class ChartModel {
       }
       return placed;
     });
+    // Category names the plots placed are too narrow for go on to the next
+    // way that may fit, and broken ones to the lines they take there.
+    if (!frozen) {
+      const fits = nameFits.map((fit, h) => {
+        const names = xNames[h];
+        if (!names) return fit;
+        const step = stepOf(h, groupWidths[h]!);
+        if (!namesFit(names, step, heldWay(h), fit.way)) return nextFit(names, h, fit.way + 1);
+        const depth = depthOf(names, step, fit.way);
+        return depth > fit.depth ? { ...fit, depth } : fit;
+      });
+      if (fits.some((fit, h) => fit !== nameFits[h])) return relay(fits);
+    }
     const { margins, needX, narrowest } = horizontal;
     // What the right y labels and the guides' axes there take beside the plots.
     const rightRoom = rightLabels.room + (beside?.right ?? 0);
@@ -3611,6 +3707,11 @@ export class ChartModel {
     if (tooNarrow(horizontal)) this.#refused = [width - narrowest, narrowest, "wide"];
     if (!moving) {
       this.#margins = { ...margins, level: beside?.level };
+      this.#names = new Map(
+        xNames.flatMap((names, h) =>
+          names ? [[xKeys[h]!, { ...nameFits[h]!, texts: names.texts }]] : [],
+        ),
+      );
       // A resize or a new group margin changes the axes even while counts are held.
       if (this.#captionRead && axesChanged()) this.#captionRead = undefined;
       this.#yielded = yielded;
@@ -3639,7 +3740,14 @@ export class ChartModel {
       const key = `${h} ${plotXs[i]} ${plotWs[i]}`;
       let plan = shifted.get(key);
       if (!plan) {
-        plan = shiftPlan(sizedPlan(h, plotWs[i]!), xContexts[h]!, plotXs[i]! - left);
+        // Turned names end inside the chart's edge they run to, known once their plot is placed.
+        plan = xNames[h]
+          ? planCategoriesX(
+              h,
+              [plotXs[i]!, plotXs[i]! + plotWs[i]!],
+              namesAbove ? width - head.outerInset[1] : head.outerInset[0],
+            )
+          : shiftPlan(sizedPlan(h, plotWs[i]!), xContexts[h]!, plotXs[i]! - left);
         shifted.set(key, plan);
       }
       return plan;
@@ -3881,6 +3989,7 @@ export class ChartModel {
           end: plot.x + plot.width,
           tickLength: TICK,
           gap: xGap(paints.label),
+          ...(xAt.angle && { angle: xAt.angle }),
           surface: surface(theme),
           paints,
         };
