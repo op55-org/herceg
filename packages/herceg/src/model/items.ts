@@ -318,7 +318,8 @@ function rowsIn(table: Table, groups: readonly ProvenanceGroup[]): Uint32Array {
     return (row) => values[row]! >= from && (closed ? values[row]! <= to : values[row]! < to);
   });
   const out: number[] = [];
-  for (let row = 0; row < table.length; row++) if (tests.every((test) => test(row))) out.push(row);
+  for (let row = 0, n = table.length; row < n; row++)
+    if (tests.every((test) => test(row))) out.push(row);
   return Uint32Array.from(out);
 }
 

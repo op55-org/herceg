@@ -1632,7 +1632,7 @@ export class RowGroups<
     const fields = this.#fields;
     this.#places = fields.map(() => new Map());
     this.#remembered = fields.map(() => 0);
-    for (let position = 0; position < this.#source.length; position++)
+    for (let position = 0, rows = this.#source.length; position < rows; position++)
       for (let depth = 0, above = -1; depth < fields.length; depth++) {
         const key = mapKey(fields[depth]!, this.#valueAt(fields[depth]!, position));
         const rank = placesUnder(old, depth, above).get(key);

@@ -650,7 +650,7 @@ export function brushedRows(
 export function rowsMeeting(condition: Expression, table: Table): number[] {
   const { at } = compileExpression(condition, table);
   const rows: number[] = [];
-  for (let row = 0; row < table.length; row++) if (at(row) === true) rows.push(row);
+  for (let row = 0, n = table.length; row < n; row++) if (at(row) === true) rows.push(row);
   return rows;
 }
 

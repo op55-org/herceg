@@ -5198,7 +5198,7 @@ export class ChartModel {
           facet.lost(
             table,
             (each) => {
-              for (let row = 0; row < table.length; row++) if (!hides?.(row)) each(row);
+              for (let row = 0, n = table.length; row < n; row++) if (!hides?.(row)) each(row);
             },
             tallyOf(mark),
             keeps,

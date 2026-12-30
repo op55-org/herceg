@@ -299,7 +299,7 @@ function keyed(
 function rowsWhere(condition: Expression, table: Table): number[] {
   const { at } = compileExpression(condition, table);
   const rows: number[] = [];
-  for (let row = 0; row < table.length; row++) if (at(row) === true) rows.push(row);
+  for (let row = 0, n = table.length; row < n; row++) if (at(row) === true) rows.push(row);
   return rows;
 }
 
@@ -768,7 +768,7 @@ class Route implements LineageRoute {
     const coverage = this.#coverage(field);
     if (!coverage) return false;
     if (this.target.length > 0) coverage.measure(0, field!);
-    for (let row = 0; row < this.target.length; row++)
+    for (let row = 0, n = this.target.length; row < n; row++)
       if (coverage.negatives(row) > 0) return false;
     return true;
   }

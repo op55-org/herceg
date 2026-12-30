@@ -164,7 +164,8 @@ function keptRows(table: Table, positions: ArrayLike<number>): () => ItemRows {
       // An ordered table finds an identity by a scan: one for all of them.
       if ("changedFrom" in table) {
         const wanted = new Set(kept);
-        for (let p = 0; p < table.length; p++) if (wanted.has(table.identity(p))) found.push(p);
+        for (let p = 0, n = table.length; p < n; p++)
+          if (wanted.has(table.identity(p))) found.push(p);
       } else
         for (const identity of kept) {
           const position = table.positionOf(identity, generation);

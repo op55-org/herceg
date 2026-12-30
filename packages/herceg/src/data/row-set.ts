@@ -123,9 +123,10 @@ export class RowSet<S extends Schema = Schema> {
   /** Adds the rows at these positions, in any order: one pass, for many rows at once. */
   addAll(positions: ArrayLike<number>): this {
     this.#check();
+    const { length } = this.source;
     for (let i = 0; i < positions.length; i++) {
       const position = positions[i]!;
-      this.#positions(position, position + 1);
+      this.#positions(position, position + 1, length);
     }
     return this.#add(positions.length, positions, 0);
   }
@@ -193,13 +194,19 @@ export class RowSet<S extends Schema = Schema> {
     this.#trim();
     const out = new Uint32Array(this.#count);
     const { source, generation } = this;
+    const first = source.identity(0);
+    // Identities ascend: where the first and last are as far apart as the
+    // rows, they run on one by one, and bits give positions themselves.
+    // Asking the table for each member took twice as long.
+    const last = source.length - 1;
+    const runs = source.identity(last) - first === last;
     let n = 0;
     for (let word = 0; word < this.#words.length; word++) {
       let bits = this.#words[word]!;
       while (bits !== 0) {
         const low = bits & -bits;
         const identity = this.#base + word * 32 + (31 - Math.clz32(low));
-        out[n++] = source.positionOf(identity, generation);
+        out[n++] = runs ? identity - first : source.positionOf(identity, generation);
         bits ^= low;
       }
     }
@@ -263,13 +270,9 @@ export class RowSet<S extends Schema = Schema> {
       throw new Error("The table was reset after this row set was made");
   }
 
-  #positions(start: number, end: number) {
-    if (
-      !(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end <= this.source.length)
-    )
-      throw new RangeError(
-        `Rows ${start} to ${end} are not in the table's ${this.source.length} rows`,
-      );
+  #positions(start: number, end: number, length = this.source.length) {
+    if (!(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end <= length))
+      throw new RangeError(`Rows ${start} to ${end} are not in the table's ${length} rows`);
   }
 
   #reserve(bits: number) {
