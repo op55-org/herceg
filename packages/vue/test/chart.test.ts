@@ -145,7 +145,9 @@ describe("<Chart>", () => {
       await nextTick();
       return marks();
     };
-    for (const none of [undefined, null, []]) expect(await show(none)).toEqual([]);
+    for (const none of [undefined, null]) expect(await show(none)).toEqual([]);
+    // A query of no rows answers: its chart is empty.
+    expect((await show([])).map(({ spec }) => spec.type)).toEqual(["line", "rule"]);
     const rows = [
       { t: 0, v: 1 },
       { t: 1, v: 3 },
@@ -159,6 +161,10 @@ describe("<Chart>", () => {
     await nextTick();
     expect(marks()[0]).toBe(lines);
     expect((await show([...rows, { t: 2, v: 2 }]))[0]!.table!.length).toBe(3);
+    // Rows added to a reactive array are drawn.
+    data.value!.push({ t: 3, v: 5 });
+    await nextTick();
+    expect(marks().map(({ table }) => table!.length)).toEqual([4, 4]);
   });
 
   it("places rules at thresholds, comparing the tables they name by identity", async () => {

@@ -5,6 +5,7 @@
 // rug's stroke). Map and 3D points tell colors from fields as these do
 // (`pointColor`).
 
+import { absent } from "../data/origin.ts";
 import type { Table } from "../data/table.ts";
 import { refuseRamp } from "../scale/color.ts";
 import { ChartError } from "../spec/errors.ts";
@@ -45,6 +46,10 @@ export function colored<T extends Colored>(spec: T, table: Table, paint: "fill" 
   return { ...spec, series: color };
 }
 
+/** Whether `name` is a color, where colors can be told: by the browser, or as static output reads them. */
+export const isColor = (name: string): boolean | undefined =>
+  globalThis.CSS?.supports("color", name) ?? staticColors.isColor?.(name);
+
 /**
  * Whether `color`, a `type` mark's `color`, is a color rather than one of
  * `table`'s fields. A name that is neither, or both, is refused where
@@ -52,11 +57,12 @@ export function colored<T extends Colored>(spec: T, table: Table, paint: "fill" 
  * reads them; `both` is how to say which.
  */
 export function namesColor(type: string, color: string, table: Table, both: string): boolean {
-  const css = globalThis.CSS?.supports("color", color) ?? staticColors.isColor?.(color);
+  const css = isColor(color);
   if (table.has(color)) {
     if (css) throw colorError(type, `"${color}" names both a field and a color; ${both}`);
     return false;
   }
+  if (css === false && absent(table, color)) return false;
   if (css === false)
     throw colorError(
       type,

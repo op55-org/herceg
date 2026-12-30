@@ -13,6 +13,7 @@ import {
   type Weekday,
 } from "./calendar-buckets.ts";
 import type { FieldKind, NumericArray } from "./column.ts";
+import { readsAbsent } from "./origin.ts";
 
 /** What expressions read: a table, or a transform's intermediate result. */
 export interface Fields {
@@ -94,7 +95,10 @@ const MATH = new Map<string, (a: number) => number>(
 
 /** Checks an expression against a table and compiles it; errors name what is wrong. */
 export function compileExpression(expression: Expression, table: Fields): Compiled {
-  return compile(expression, table);
+  // Nothing tells what an absent field would be compared with, and no row asks.
+  return readsAbsent(table as never, expression)
+    ? { type: "boolean", at: () => false }
+    : compile(expression, table);
 }
 
 function compile(e: Expression, table: Fields): Compiled {

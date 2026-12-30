@@ -42,7 +42,7 @@ import {
   type TextField,
 } from "./annotation.ts";
 import { AnnotationMark } from "./annotation-mark.ts";
-import { specOf } from "./build.ts";
+import { markOf, specOf } from "./build.ts";
 import type { DrawnMark, PartBuilders } from "./drawn.ts";
 import type { ItemKeyed, LabelPartOf } from "./encoding.ts";
 import type { ContentWriter } from "./features/content.ts";
@@ -925,5 +925,9 @@ export function text(
   const places = from ? itemPlaces(from) : spec.at ? [spec.at.x, spec.at.y] : [spec.x, spec.y];
   if (table?.name !== undefined && readsTable(places as AnnotationPosition[], spec.label))
     spec.data = table.name;
-  return made(new TextMark(spec, table as unknown as Table | undefined), "text", options);
+  return made(
+    markOf(table, spec, () => new TextMark(spec, table)),
+    "text",
+    options,
+  );
 }

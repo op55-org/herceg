@@ -12,7 +12,7 @@ export const GRID_COLUMN_NAMES: Names = [
   " aggregate:s aggregateEncode:o align:s cell:o encode:o field:s format:o heading:sol hidden:b id:s noTotalName:s pin:s text:l title:s width:n ",
 ];
 export const GRID_MODEL_NAMES: Names = [
-  " channel:s columns:l data:o encode:o fields:ol groups:zo lineage:o locale:s messages:o rowHeight:n scales:o selection:o selectionStore:o sortMode:s timeZone:s totals:zo totalsLabel:o ",
+  " channel:s columns:l data: encode:o fields:ol groups:zo lineage:o locale:s messages:o rowHeight:n scales:o selection:o selectionStore:o sortMode:s timeZone:s totals:zo totalsLabel:o ",
 ];
 export const PIVOT_MODEL_NAMES: Names = [
   " aggregates:o channel:s data:o fields:ol locale:s messages:o rowColumn:o rowHeight:n scales:o selectionStore:o sortMode:s timeZone:s totalsLabel:o valueFormat:o ",

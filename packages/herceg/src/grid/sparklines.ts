@@ -348,7 +348,7 @@ export class Sparkline {
     const table = tableOf(given.data);
     if (!table)
       throw new TypeError(
-        `${at}.data: expected a table or a row view; received ${shown(given.data)}`,
+        `${at}.data: expected a table or a row view; received ${Array.isArray(given.data) ? "a list; give fromRows(rows)" : shown(given.data)}`,
       );
     this.data = given.data;
     this.#table = table;

@@ -148,10 +148,13 @@ describe("<Chart>", () => {
         ),
       );
     const marks = () => optionsOf(chart!).marks;
-    for (const data of [undefined, null, []]) {
+    for (const data of [undefined, null]) {
       show(data);
       expect(marks()).toEqual([]);
     }
+    // A query of no rows answers: its chart is empty.
+    show([]);
+    expect(marks().map(({ spec }) => spec.type)).toEqual(["line", "rule"]);
     const rows = [
       { t: 0, v: 1 },
       { t: 1, v: 3 },

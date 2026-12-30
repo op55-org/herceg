@@ -55,7 +55,7 @@ import {
   thresholdPlace,
 } from "./annotation.ts";
 import { AnnotationMark } from "./annotation-mark.ts";
-import { specOf } from "./build.ts";
+import { markOf, specOf } from "./build.ts";
 import type { DrawnMark, PartBuilders } from "./drawn.ts";
 import type { ItemKeyed, RowChannels, RowColorChannels } from "./encoding.ts";
 import type { PartText } from "./features/part-text.ts";
@@ -861,7 +861,11 @@ export function region(
     readsTable([spec.x1, spec.x2, spec.y1, spec.y2], spec.label, spec.encode)
   )
     spec.data = table.name;
-  return made(new RegionMark(spec, table as unknown as Table | undefined), "region", options);
+  return made(
+    markOf(table, spec, () => new RegionMark(spec, table)),
+    "region",
+    options,
+  );
 }
 
 /** A region's label: its row, its place in the region, and its request. */

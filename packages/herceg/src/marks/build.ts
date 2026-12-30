@@ -3,11 +3,14 @@
 // Their options' types check field names against the table's schema; marks
 // work on the erased schema.
 
+import { absent, readsAbsent } from "../data/origin.ts";
 import type { MarkData, RowView, TableData } from "../data/row-view.ts";
 import { type Schema, type Table, tableOf } from "../data/table.ts";
 import { listed, made, type Names, refuseUnknown } from "../options/refuse.ts";
 import type { Frozen } from "../spec/spec.ts";
-import type { MarkIdentity, TableMark } from "./mark.ts";
+import { BlankMark } from "./blank.ts";
+import { isColor } from "./colored.ts";
+import { type MarkIdentity, pardons, type TableMark } from "./mark.ts";
 import { isRowView } from "./rows.ts";
 
 /** Options that are lists and nothing else: arrays in specs, of any iterable. */
@@ -75,6 +78,37 @@ export function sourceOf(data: MarkData, type: string): [Table, RowView?] {
 }
 
 /**
+ * The mark `make` makes of `spec`; where it reads fields `absent` from
+ * `table`, one that draws nothing: its options suit fields of some kinds,
+ * and nothing tells theirs. Marks that lay out their rows need none, as
+ * they read each field as one kind.
+ */
+export function markOf<M extends object, Spec extends MarkIdentity>(
+  table: Table | undefined,
+  spec: Spec,
+  make: () => M,
+): M {
+  const before = pardons;
+  try {
+    const mark = make();
+    if (!table || (pardons === before && !paintsAbsent(table, spec))) return mark;
+  } catch (error) {
+    // What follows from a field's absence, but not another's wrong kind.
+    if (pardons === before || (error as { code?: string }).code === "field-type") throw error;
+  }
+  return new BlankMark(spec, table!) as unknown as M;
+}
+
+/** Whether a mark's color, channels, or condition, which its chart checks, read a field `absent` from `table`. */
+function paintsAbsent(table: Table, spec: object): boolean {
+  const { color, encode, where } = spec as { color?: unknown; encode?: unknown; where?: unknown };
+  return (
+    readsAbsent(table, [encode, where]) ||
+    (typeof color === "string" && absent(table, color) && isColor(color) === false)
+  );
+}
+
+/**
  * The mark `type` (its function's name) makes of the rows of `data` with
  * `options`, whose spec holds them as they are, or as `settle` leaves them.
  */
@@ -95,5 +129,6 @@ export function tableMark<Spec extends MarkIdentity, S extends Schema>(
     names[1] === "rows" ? sourceOf(data, type) : [tableOf(data as TableData, `${type} data`)];
   const spec = specOf<Spec>(type, names, options, table);
   settle?.(spec);
-  return made(new Kind(spec, table, view) as unknown as TableMark<Frozen<Spec>, S>, type, options);
+  const make = () => new Kind(spec, table, view) as unknown as TableMark<Frozen<Spec>, S>;
+  return made("layout" in Kind.prototype ? make() : markOf(table, spec, make), type, options);
 }

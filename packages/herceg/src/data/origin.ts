@@ -17,6 +17,39 @@ export type Origins = Pick<
 /** Each derived table's origin, kept alive as long as the derived table is. */
 export const origins = new WeakMap<Table, { source: Table; passes(field: string): boolean }>();
 
+/** A table, or the rows between a derivation's steps. */
+type Learner = { readonly length: number; has(field: string): boolean };
+
+/** Tables that learn their fields from their rows, and were made of none: of an empty array, and derived from such. */
+export const learning = new WeakSet<object>();
+
+/**
+ * Whether nothing tells yet if `table` has `field`: it learns its fields
+ * from its rows, has none, and does not declare the field. Reading such a
+ * field is no mistake, and gives no values: a query may answer nothing.
+ * Every other field is judged as on any table.
+ */
+export function absent(table: Learner, field: string): boolean {
+  return learning.has(table) && !table.length && !table.has(field);
+}
+
+/** Whether `table` has `field`, or nothing tells yet (see `absent`): what views, groups, and totals ask of the fields they read. */
+export function known(table: Learner, field: string): boolean {
+  return table.has(field) || absent(table, field);
+}
+
+/** Whether `options` (a channel, a condition, an expression, or lists of them) read a field `absent` from `table`. */
+export function readsAbsent(table: Learner, options: unknown): boolean {
+  if (!learning.has(table) || typeof options !== "object" || !options) return false;
+  const field = Array.isArray(options)
+    ? options[0] === "field" && options[1]
+    : (options as { field?: unknown }).field;
+  return (
+    (typeof field === "string" && absent(table, field)) ||
+    Object.values(options).some((option) => readsAbsent(table, option))
+  );
+}
+
 /** Records that `derived` is made from `source`, the fields `passes` accepts unchanged. */
 export function setOrigin(derived: Table, source: Table, passes: (field: string) => boolean): void {
   origins.set(derived, { source, passes });

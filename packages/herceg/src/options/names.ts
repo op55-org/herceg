@@ -68,7 +68,7 @@ export const GEOSHAPE_NAMES: Names = [
   "table",
 ];
 export const GRAPH_NAMES: Names = [
-  " color:s description:sb directed:b halo:sbo id:s labels:bo layout:so linkLabelField:s node:s nodeTooltip:o nodes:o panel:s size:s source:s target:s tooltip:o value:s ",
+  " color:s description:sb directed:b halo:sbo id:s labels:bo layout:so linkLabelField:s node:s nodeTooltip:o nodes:ol panel:s size:s source:s target:s tooltip:o value:s ",
   "table",
 ];
 export const HEATMAP_NAMES: Names = [

@@ -43,7 +43,7 @@ import { ChartError } from "../spec/errors.ts";
 import type { Clip, ColorType, Dodge, Frozen, PointSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
-import { settlePairs, sourceOf, specOf } from "./build.ts";
+import { markOf, settlePairs, sourceOf, specOf } from "./build.ts";
 import { dodgeGroup, jitterOf, type Slot, STILL, WHOLE } from "./dodge.ts";
 import type {
   Channel,
@@ -1560,7 +1560,10 @@ export function point<D extends MarkData>(
   if (typeof symbol === "string" && !SYMBOLS.includes(symbol as SymbolName) && table.has(symbol))
     spec.symbol = { field: symbol };
   return made(
-    new PointMark(spec, table, view) as unknown as TableMark<Frozen<PointSpec>, SchemaIn<D>>,
+    markOf(table, spec, () => new PointMark(spec, table, view)) as unknown as TableMark<
+      Frozen<PointSpec>,
+      SchemaIn<D>
+    >,
     "point",
     options,
   );

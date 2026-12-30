@@ -1,7 +1,13 @@
 // <Custom> keeps one custom mark in its place while its props but `draw`
 // and `pointText` are the same, calling the ones of the last render: an
 // inline `draw` keeps a transition playing.
-import { type DataDrawContext, type Chart as HercegChart, type Table, table } from "herceg";
+import {
+  type DataDrawContext,
+  type Chart as HercegChart,
+  type Schema,
+  type Table,
+  table,
+} from "herceg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type App, computed, createApp, defineComponent, nextTick, ref, shallowRef } from "vue";
 import { collectUntilGone } from "../../herceg/test/browser/helpers.ts";
@@ -201,5 +207,18 @@ describe("<Custom>", () => {
     // What the marks called is let go of, the computed's last aside.
     await collectUntilGone(draws.slice(0, -1));
     expect(draws.slice(0, -1).filter((ref) => ref.deref() !== undefined)).toEqual([]);
+  });
+
+  it("draws rows added to the array it is given", async () => {
+    const rows = ref([{ x: 1, y: 2 }]);
+    const lengths: number[] = [];
+    const draw = ({ table }: DataDrawContext<Schema>) => void lengths.push(table.length);
+    mount(`<Chart><Custom :data="rows" x="x" y="y" :draw="draw" /></Chart>`, () => ({
+      rows,
+      draw,
+    }));
+    await vi.waitFor(() => expect(lengths.at(-1)).toBe(1));
+    rows.value.push({ x: 2, y: 3 });
+    await vi.waitFor(() => expect(lengths.at(-1)).toBe(2));
   });
 });

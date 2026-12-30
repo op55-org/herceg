@@ -61,3 +61,7 @@ line(fromRows(loose, { types: { at: "time" } }), { x: "at", y: "v" });
 export const drawn = <S extends Schema>(table: Table<S>, options: LineOptions<S>) =>
   line(table, options);
 for (const make of [bar, line] as const) make(sales, { x: "month", y: "revenue" });
+
+// A list written out empty has rows of any fields.
+line([], { x: "x", y: "y" });
+createGridModel({ data: [], columns: [{ field: "x" }] });

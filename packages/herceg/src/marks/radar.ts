@@ -944,10 +944,7 @@ export function radar<D extends TableData>(
   const { domain } = spec;
   if (domain !== undefined) spec.domain = [domain[0], domain[1]];
   return made(
-    new RadarMark(spec, table as unknown as Table) as unknown as TableMark<
-      Frozen<RadarSpec>,
-      SchemaIn<D>
-    >,
+    new RadarMark(spec, table) as unknown as TableMark<Frozen<RadarSpec>, SchemaIn<D>>,
     "radar",
     options,
   );

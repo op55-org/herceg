@@ -1,4 +1,5 @@
 import { type FieldKind, type NumericArray, UNTYPED } from "../data/column.ts";
+import { absent } from "../data/origin.ts";
 import type { RowView } from "../data/row-view.ts";
 import type {
   AnyReadonlyTable,
@@ -856,6 +857,8 @@ export interface Mark<S extends MarkIdentity = MarkIdentity> extends ChartMark<S
    * in every mode.
    */
   readonly tooltip: "x" | "y" | "point" | "cell";
+  /** For the mark of an array of no rows, whose fields nothing tells (marks/blank.ts). */
+  readonly blank?: true;
   /** Default inspection writing for computed units; descriptions still read raw values. */
   formatInspection?(scene: DrawnScene, entry: InspectedMark): void;
   /**
@@ -1437,16 +1440,19 @@ export const isPixels = (value: unknown): boolean =>
 export const isSides = (value: unknown): boolean =>
   Array.isArray(value) && value.every((side) => ["top", "right", "bottom", "left"].includes(side));
 
-/** The field `mark` places along `axis`, where one alone does. */
-export function placedBy(mark: Mark, axis: "x" | "y"): string | undefined {
-  const given = (mark.spec as { x?: unknown; y?: unknown })[axis];
-  const field = (given as { field?: unknown } | undefined)?.field ?? given;
-  return typeof field === "string" ? field : undefined;
-}
-
 /** Options of `fromRows` declaring `field` of `kind`, quoted, as messages write them. */
 export const typesOf = (field: string, kind: string): string =>
   `{ types: { ${/^[A-Za-z_$][\w$]*$/.test(field) ? field : JSON.stringify(field)}: ${kind} } }`;
+
+/** How to declare a `field` taken as any of `kinds`, the first of them shown, of a table of none. */
+function declaring(field: string, [kind, ...others]: readonly FieldKind[]): string {
+  if (kind === "geometry") return "rows hold no shapes; give the table fromGeoJSON makes";
+  const or = others.length ? `, or as ${others.map((other) => `"${other}"`).join(" or ")}` : "";
+  return `the table has no fields; declare them: fromRows(rows, ${typesOf(field, `"${kind}"`)})${or}`;
+}
+
+/** How many fields `requireField` has let pass for being `absent` (see marks/build.ts `markOf`). */
+export let pardons = 0;
 
 export function requireField(
   table: Table,
@@ -1455,15 +1461,18 @@ export function requireField(
   role: string,
 ): void {
   const path = role.slice(role.lastIndexOf(" ") + 1);
+  // Rows hold no shapes.
+  if (absent(table, field) && kinds[0] !== "geometry") {
+    pardons++;
+    return;
+  }
   if (!table.has(field)) {
     const fields = table.fields().map((f) => `"${f}"`);
     throw new ChartError({
       code: "unknown-field",
       path,
       message: `${role}: no field "${field}"; ${
-        fields.length
-          ? `the table has ${fields.join(", ")}`
-          : `the table has none, as of no rows; declare them: fromRows(rows, ${typesOf(field, kinds.map((kind) => `"${kind}"`).join(" | "))})`
+        fields.length ? `the table has ${fields.join(", ")}` : declaring(field, kinds)
       }`,
     });
   }

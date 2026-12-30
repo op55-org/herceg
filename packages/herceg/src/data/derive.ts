@@ -34,8 +34,9 @@ import { compileExpression, type Expression, type Fields } from "./expression.ts
 import { type GeometrySet, geometryOf } from "./geometry.ts";
 import { setLineage } from "./lineage.ts";
 import { positions, rowSorter } from "./order.ts";
-import { setOrigin } from "./origin.ts";
+import { absent, learning, readsAbsent, setOrigin } from "./origin.ts";
 import { quantileWithin } from "./quantile.ts";
+import type { SchemaIn, TableData } from "./row-view.ts";
 import {
   type CategoryField,
   checkOptions,
@@ -47,6 +48,7 @@ import {
   type Table,
   type TableChange,
   table,
+  tableOf,
   together,
   wait,
 } from "./table.ts";
@@ -67,6 +69,8 @@ export class Rows implements Fields {
   readonly columns: Map<string, Column>;
   /** Each row's source row slot (`rowOffset` plus its position), while rows map to source rows. */
   readonly ids: Float64Array | undefined;
+  /** Whether a step read a field `absent` from these rows, as numbers. */
+  guessed = false;
 
   constructor(length: number, columns: Map<string, Column>, ids: Float64Array | undefined) {
     this.length = length;
@@ -103,6 +107,10 @@ export class Rows implements Fields {
 
   #column(name: string): Column {
     const column = this.columns.get(name);
+    if (!column && absent(this, name)) {
+      this.guessed = true;
+      return { kind: "number", values: new Float64Array(0), owned: true };
+    }
     if (!column) {
       const known = this.fields()
         .map((f) => `"${f}"`)
@@ -968,8 +976,11 @@ function run(
   let number = numberOf(source) + from;
   // Traced rows carry positions in the layer below, the source's at first.
   if (trace) rows = new Rows(rows.length, rows.columns, counting(rows.length));
+  const learns = learning.has(source) && !source.length;
   transforms.forEach((step, i) => {
     sizes[i] = rows.length + ((kept && sizes[i]) || 0);
+    const read = rows;
+    if (learns) learning.add(read);
     try {
       rows = apply(
         rows,
@@ -981,6 +992,9 @@ function run(
         number,
         kept,
       );
+      // What a step makes of a field no rows tell of yet is as unknown, but in the row of an aggregate of all.
+      if (!rows.length && (read.guessed || readsAbsent(read, step)))
+        rows = new Rows(0, new Map(), rows.ids);
       if ("aggregate" in step) kept = undefined;
       // Rows a step makes are its own, though a filter keeps each.
       if (!keepsRows(step)) number = 0;
@@ -1341,6 +1355,7 @@ export function deriveTable(
   // hold together; the source's subscription holds the derived table weakly
   // and ends when it is collected.
   setOrigin(derived, source, passes);
+  if (learning.has(source) && !source.length) learning.add(derived);
   setLineage(derived, {
     source,
     steps: transforms,
@@ -1712,7 +1727,7 @@ export class Derivation<S extends Schema> {
   }
 }
 
-/** Starts transforms of a table: `derive(table).filter(...).aggregate(...).table()`. */
-export function derive<S extends Schema>(source: Table<S>): Derivation<S> {
-  return new Derivation<S>(source as unknown as Table);
+/** Starts transforms of a table, or of an array of row objects read as `fromRows` does: `derive(table).filter(...).aggregate(...).table()`. */
+export function derive<D extends TableData>(source: D): Derivation<SchemaIn<D>> {
+  return new Derivation(tableOf(source, "derive"));
 }

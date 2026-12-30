@@ -115,13 +115,19 @@ Every mark has a component, named as its function: `Line`, `Area`, `Bar`,
   an item per row: `<Rule data={deploys} x="time" label={{ field: "version" }} />`.
 - **Rows from state.** An array is read once, so pass it as it is, with no
   `useMemo`: `<Line data={rows} x="at" y="total" />`. A new array is new
-  data; rows pushed into the same one are not seen, in a `ref` or `$state`
-  too. An array made anew each render (`rows.filter(...)`) is read each
-  render: keep it (`useMemo`, `computed`, `$derived`), as a
-  `fromRows(rows, { types })`. In Svelte, hold large arrays in
-  `$state.raw`, whose rows are not proxies.
-- **While data loads.** With `data` undefined, null, or an array of no
-  rows, the chart is without the mark until rows come, then draws it.
+  data. So are rows added to an array: `rows.push(row)` on a `ref`, a
+  `reactive`, or `$state` draws it, and in React the next render does. A
+  row changed in place is not seen (`rows[3].total = 5`): the chart follows
+  how many rows there are, not each value. Give a new array
+  (`rows = [...rows]`), or keep [a table](data.md#changing-data-and-streaming),
+  whose changes are drawn as they are made, reading no other row.
+- An array made anew each render (`rows.filter(...)`) is read each render:
+  keep it (`useMemo`, `computed`, `$derived`), as a
+  `fromRows(rows, { types })` where values do not tell their kinds. In
+  Svelte, hold large arrays in `$state.raw`, whose rows are not proxies.
+- **While data loads.** With `data` undefined or null the chart is without
+  the mark, and says nothing. An array of no rows is an answer: a chart of
+  it says [there is no data](data.md#charts-without-data).
 - Marks built with herceg's functions can be passed as a `marks` prop.
 - **Where marks may sit.** The chart reads its children's props; it does
   not render them. React and Vue take marks in fragments, arrays, `v-if`,

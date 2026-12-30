@@ -52,6 +52,7 @@ const publicAPIs = {
 // What the adapters and Python's bundles share with the engine: in
 // herceg/internal, and in no public entry.
 const internalAPIs = [
+  "awaitsData",
   "chartError",
   "chartProps",
   "normalizeLayout",

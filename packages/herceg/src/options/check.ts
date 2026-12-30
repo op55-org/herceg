@@ -4,8 +4,7 @@
 // bundlers make it a chunk of its own rather than move what charts load at
 // once into a chunk the two share.
 
-import type { Table } from "../data/table.ts";
-import type { ChartMark, Mark } from "../marks/mark.ts";
+import type { Mark } from "../marks/mark.ts";
 import type { ChartErrorInfo } from "../spec/errors.ts";
 import { axisTypeProblem } from "./axis-type.ts";
 import { valueHere, writtenHere } from "./elsewhere.ts";
@@ -214,44 +213,28 @@ export function overlapInfo(
   };
 }
 
-/** A date, with or without a time of day, as ISO 8601 writes it. */
-const ISO_DATE = /^\d{4}-\d\d-\d\d([T ]\d\d:\d\d.*)?$/;
-
 /**
  * What a chart says once of the first of its `marks` placing dates given
- * as text, side by side as names: category fields of dates alone, whose
- * values alone made them that (`textOf`, data/table.ts).
+ * as text, side by side as names, as `textDates` (model/scales.ts) finds them.
  */
 export function datesInfo(
-  marks: readonly (ChartMark & Partial<Pick<Mark, "channelKind">>)[],
-  textOf: (table: Table, field: string) => readonly string[] | undefined,
+  marks: readonly Mark[],
+  textDates: (marks: readonly Mark[], axis: "x" | "y") => { mark: Mark; field: string } | undefined,
 ): ChartErrorInfo | undefined {
-  for (const [index, mark] of marks.entries())
-    for (const axis of ["x", "y"] as const) {
-      if (!mark.table || mark.channelKind?.(axis) !== "category") continue;
-      const { type, id, [axis]: given } = mark.spec as Placed;
-      const field = typeof given === "object" ? given.field : given;
-      const labels = typeof field === "string" ? textOf(mark.table as Table, field) : undefined;
-      if (!labels?.length || !labels.every(isDate)) continue;
-      const name = /^[A-Za-z_$][\w$]*$/.test(field!) ? field : JSON.stringify(field);
-      const types = (kind: string) => `types: { ${name}: "${kind}" }`;
-      return {
-        code: "field-type",
-        phase: "render",
-        path: `marks[${index}].${axis}`,
-        mark: id ?? index,
-        message: `${type} ${axis}: "${field}" holds dates as text, drawn as names side by side; read them as times with fromRows(rows, { ${types("time")} }), or table({ ${name}: time(values) }), or keep them names with ${types("category")}`,
-      };
-    }
+  for (const axis of ["x", "y"] as const) {
+    const { mark, field } = textDates(marks, axis) ?? {};
+    if (!mark || field === undefined) continue;
+    const { type, id } = mark.spec;
+    const index = marks.indexOf(mark);
+    const name = /^[A-Za-z_$][\w$]*$/.test(field) ? field : JSON.stringify(field);
+    const types = (kind: string) => `types: { ${name}: "${kind}" }`;
+    return {
+      code: "field-type",
+      phase: "render",
+      path: `marks[${index}].${axis}`,
+      mark: id ?? index,
+      message: `${type} ${axis}: "${field}" holds dates as text, drawn as names side by side; read them as times with fromRows(rows, { ${types("time")} }), or table({ ${name}: time(values) }), or keep them names with ${types("category")}`,
+    };
+  }
   return undefined;
-}
-
-const isDate = (text: string) => ISO_DATE.test(text) && !Number.isNaN(Date.parse(text));
-
-/** A mark's spec, as far as where it places its rows. */
-interface Placed {
-  readonly type: string;
-  readonly id?: string | undefined;
-  readonly x?: string | { readonly field?: string } | undefined;
-  readonly y?: string | { readonly field?: string } | undefined;
 }

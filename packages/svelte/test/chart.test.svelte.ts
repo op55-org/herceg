@@ -134,11 +134,15 @@ describe("<Chart>", () => {
     });
     render(Loading, props);
     const marks = () => optionsOf(props.chart!).marks;
-    for (const none of [undefined, null, []]) {
+    for (const none of [undefined, null]) {
       props.data = none;
       flushSync();
       expect(marks()).toEqual([]);
     }
+    // A query of no rows answers: its chart is empty.
+    props.data = [];
+    flushSync();
+    expect(marks().map(({ spec }) => spec.type)).toEqual(["line", "rule"]);
     const rows = [
       { t: 0, v: 1 },
       { t: 1, v: 3 },
@@ -154,6 +158,10 @@ describe("<Chart>", () => {
     props.data = [...rows, { t: 2, v: 2 }];
     flushSync();
     expect(marks()[0]!.table!.length).toBe(3);
+    // Rows added to an array in `$state` are drawn.
+    props.data.push({ t: 3, v: 5 });
+    flushSync();
+    expect(marks().map(({ table }) => table!.length)).toEqual([4, 4]);
   });
 
   it("shows the pointer over clickable items while onclick listens, as handlers and options change", async () => {

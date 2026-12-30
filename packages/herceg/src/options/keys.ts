@@ -486,7 +486,7 @@ const _GRAPH_NODE_TOOLTIP: Keys = /* @__PURE__ */ keys(
   _GRAPH_NODE_TOOLTIP_CONTENT,
 );
 export const GRAPH_KEYS: Keys = /* @__PURE__ */ keys(
-  "color:s description:sb directed:b halo*:sbo id:s labels*:bo layout*:so linkLabelField:s node:s nodeTooltip*:o nodes:o panel:s size:s source:s target:s tooltip*:o value:s",
+  "color:s description:sb directed:b halo*:sbo id:s labels*:bo layout*:so linkLabelField:s node:s nodeTooltip*:o nodes:ol panel:s size:s source:s target:s tooltip*:o value:s",
   _HALO,
   _GRAPH_LABELS_SPEC,
   _GRAPH_LAYOUT,

@@ -11,13 +11,13 @@
 import { compileExpression, type Expression, type Fields } from "../data/expression.ts";
 import { type GroupKey, groupId, type NamedAggregate, type RowGroups } from "../data/groups.ts";
 import type { SortKey } from "../data/order.ts";
+import { readsAbsent } from "../data/origin.ts";
 import { RowSet } from "../data/row-set.ts";
 import {
   type MarkData,
   type MarkRows,
   type RowSnapshot,
-  type RowView,
-  rowView,
+  RowView,
   type SchemaIn,
   type TableData,
 } from "../data/row-view.ts";
@@ -506,7 +506,11 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
   setColumns(columns: readonly GridColumn<S>[]): void {
     const pivot = this.#pivot;
     // Encodings copied, so a caller's later changes reach looks only through `setColumns`.
-    const given = (columns as unknown as readonly GridColumn[]).map(withEncodingsCopied);
+    const given = (columns as unknown as readonly GridColumn[]).map((column) =>
+      readsAbsent(this.#table, [{ field: column.field }, column.text, column.encode])
+        ? headerOf(column)
+        : withEncodingsCopied(column),
+    );
     if (pivot) {
       const generated = pivot.columns(
         this.columnList as unknown as readonly Column[],
@@ -1289,7 +1293,9 @@ export class GridModel<S extends Schema = Schema, R extends Schema = S> extends 
     }
     const of: LookTable = { table, rows: this.#records, rank: rankOf(this.#records) };
     const records = columnLooks(columns, "encode", of, looks);
-    const rows = compileEncodings(presentation.encode, of, looks, `${surface} encode`);
+    const rows = readsAbsent(table, presentation.encode)
+      ? undefined
+      : compileEncodings(presentation.encode, of, looks, `${surface} encode`);
     // Group rows read their level's table, and the totals row the totals':
     // a table lacking a field an entry reads (a level above the last its
     // grouping fields below, the totals any grouping field) gives its rows
@@ -1682,8 +1688,21 @@ export function createGridModel<
 >(options: GridModelOptions<SchemaIn<D>, G, B, T, R, D>): GridModel<SchemaIn<D>, R> {
   refuseUnknown("grid", options, GRID_MODEL_NAMES);
   const given = options.data as RowView | undefined;
-  const data = given?.markRows ? given : rowView(tableOf(options.data as TableData, "grid data"));
+  const data = given?.markRows
+    ? given
+    : new RowView(tableOf(options.data as TableData, "grid data"));
   return new GridModel({ ...options, data } as never);
+}
+
+/**
+ * What a grid shows of a column reading a field `absent` from its table: a
+ * header. Nothing tells how its values are written, drawn, and colored.
+ */
+function headerOf(column: GridColumn): GridColumn {
+  const { field, text, format, cell, encode, aggregate, aggregateEncode, ...placing } =
+    column as GridColumn & { format?: unknown; text?: unknown };
+  const id = columnId(column);
+  return { ...placing, id, title: column.title ?? field ?? id };
 }
 
 /** Adds the rows at view indices `[start, end)`. */

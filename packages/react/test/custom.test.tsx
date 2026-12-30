@@ -2,7 +2,13 @@
 // and `pointText` are the same, calling the ones React committed last: an
 // inline `draw` keeps a transition playing, and a render React discards
 // changes nothing.
-import { type DataDrawContext, type Chart as HercegChart, type Table, table } from "herceg";
+import {
+  type DataDrawContext,
+  type Chart as HercegChart,
+  type Schema,
+  type Table,
+  table,
+} from "herceg";
 import { act, Suspense, startTransition, use } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -342,5 +348,23 @@ describe("<Custom>", () => {
     chart = null;
     await collectUntilGone(draws);
     expect(draws.filter((ref) => ref.deref() !== undefined)).toEqual([]);
+  });
+
+  it("draws rows added to the array it is given", async () => {
+    const rows = [{ x: 1, y: 2 }];
+    const lengths: number[] = [];
+    const draw = ({ table }: DataDrawContext<Schema>) => void lengths.push(table.length);
+    const show = () =>
+      act(() => {
+        root.render(
+          <Chart>
+            <Custom data={rows} x="x" y="y" draw={draw as never} />
+          </Chart>,
+        );
+      });
+    show();
+    rows.push({ x: 2, y: 3 });
+    show();
+    await vi.waitFor(() => expect(lengths.at(-1)).toBe(2));
   });
 });

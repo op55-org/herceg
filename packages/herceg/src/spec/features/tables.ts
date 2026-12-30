@@ -6,7 +6,7 @@
 
 import { deriveTable } from "../../data/derive.ts";
 import { type GroupAggregate, RowGroups } from "../../data/groups.ts";
-import { type RowView, rowView } from "../../data/row-view.ts";
+import { RowView } from "../../data/row-view.ts";
 import type { SelectionStore } from "../../data/selection.ts";
 import type { Table } from "../../data/table.ts";
 import { RowTotals } from "../../data/totals.ts";
@@ -14,7 +14,7 @@ import { within } from "../errors.ts";
 import { names } from "../load-with.ts";
 import type { DataSpec, DerivedSpec, GroupsSpec, TotalsSpec, ViewSpec } from "../spec.ts";
 
-export { deriveTable, RowGroups, RowTotals, rowView };
+export { deriveTable, RowGroups, RowTotals };
 
 /** An entry of `data` made from a table of it. */
 export type MadeSpec = DerivedSpec | ViewSpec | GroupsSpec | TotalsSpec;
@@ -74,7 +74,7 @@ export function madeTables({
     load(of);
     const view = views.get(of);
     if (view) return view;
-    const rows = whole.get(of) ?? rowView(tables.get(of)!);
+    const rows = whole.get(of) ?? new RowView(tables.get(of)!);
     whole.set(of, rows);
     return rows;
   };
@@ -93,7 +93,7 @@ export function madeTables({
       try {
         views.set(
           name,
-          rowView(of, {
+          new RowView(of, {
             ...query,
             ...(selection && { selection: { ...selection, store } }),
           } as never),

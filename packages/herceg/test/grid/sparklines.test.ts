@@ -156,7 +156,10 @@ describe("options", () => {
     const data = requests();
     const at = "grid columns[0].cell";
     const cases: [Record<string, unknown>, string][] = [
-      [{ data: [1, 2] }, `${at}.data: expected a table or a row view; received [1,2]`],
+      [
+        { data: [1, 2] },
+        `${at}.data: expected a table or a row view; received a list; give fromRows(rows)`,
+      ],
       [{ y: "service" }, `${at}.y: "service" holds categories; sparklines draw numbers`],
       [{ y: "time" }, `${at}.y: "time" holds times; sparklines draw numbers`],
       [

@@ -13,7 +13,7 @@ A custom mark: `draw` places shapes with the chart's scales, without `data` or o
     type MarkData,
     type Schema,
   } from "herceg";
-  import { lacksRows } from "herceg/internal";
+  import { awaitsData } from "herceg/internal";
   import { untrack } from "svelte";
   import { canonical, idOf } from "./chart.js";
   import {
@@ -38,13 +38,14 @@ A custom mark: `draw` places shapes with the chart's scales, without `data` or o
   // the latest once it takes an update (chart.ts, `install`).
   let kept: { key: string; mark: ChartMark } | undefined;
   const mark = $derived.by(() => {
-    if (lacksRows(props)) return undefined;
+    if (awaitsData(props)) return undefined;
     return built(() => {
       const { pointText, ...others } = inPanel(plain(options)) as Partial<CustomCalls>;
       // A pointText given or not is another mark: without one, values are written as axes write them.
       const key = canonical({
         ...others,
-        data: data && idOf(data),
+        // Rows added to an array make another mark.
+        data: data && [idOf(data), Array.isArray(data) && data.length],
         pointText: pointText !== undefined,
       });
       if (kept?.key === key) return kept.mark;
@@ -55,7 +56,7 @@ A custom mark: `draw` places shapes with the chart's scales, without `data` or o
         ...(pointText && { pointText: (...args) => calls.pointText!(...args) }),
       };
       const made = data
-        ? custom(data as MarkData, own as never)
+        ? untrack(() => custom(data as MarkData, own as never))
         : custom(own as unknown as CustomOptions);
       heldCustoms.set(made, { calls, latest });
       kept = { key, mark: made };

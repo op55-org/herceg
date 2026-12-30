@@ -61,7 +61,7 @@ import {
   valueAt,
 } from "./annotation.ts";
 import { AnnotationMark } from "./annotation-mark.ts";
-import { specOf } from "./build.ts";
+import { markOf, specOf } from "./build.ts";
 import type { DrawnMark, PartBuilders } from "./drawn.ts";
 import type { ItemKeyed, LabelPartOf } from "./encoding.ts";
 import type { PartText } from "./features/part-text.ts";
@@ -875,7 +875,11 @@ export function rule(
   });
   if (table?.name !== undefined && readsTable([spec.x, spec.y, ...(spec.span ?? [])], spec.label))
     spec.data = table.name;
-  return made(new RuleMark(spec, table as unknown as Table | undefined), "rule", options);
+  return made(
+    markOf(table, spec, () => new RuleMark(spec, table)),
+    "rule",
+    options,
+  );
 }
 
 export type { Label };

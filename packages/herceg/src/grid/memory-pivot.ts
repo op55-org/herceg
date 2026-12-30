@@ -9,7 +9,7 @@
 import { compileExpression } from "../data/expression.ts";
 import type { GroupKey, RowGroups } from "../data/groups.ts";
 import { groupRows } from "../data/groups.ts";
-import { rowView } from "../data/row-view.ts";
+import { RowView } from "../data/row-view.ts";
 import type { Table } from "../data/table.ts";
 import { rowTotals } from "../data/totals.ts";
 import { missingValue } from "../fields/values.ts";
@@ -96,7 +96,7 @@ export function pivotPlan(
     aggregates.map(aggregateAs),
     slot,
   );
-  const view = rowView(keyed.table, {
+  const view = new RowView(keyed.table, {
     ...(query.filter !== undefined && { filter: query.filter }),
   });
   const ops = opsOf(aggregates);

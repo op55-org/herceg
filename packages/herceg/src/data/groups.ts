@@ -35,6 +35,7 @@ import {
 import { measureOf, operandsOf, valued } from "./group-lineage.ts";
 import { MemberRuns } from "./group-members.ts";
 import { rowComparator } from "./order.ts";
+import { absent, known, learning } from "./origin.ts";
 import type { RemovalLog } from "./removal-log.ts";
 import { fieldsOf, type RowSnapshot, type RowView } from "./row-view.ts";
 import type {
@@ -361,7 +362,7 @@ export class RowGroups<
     const by = [...options.by];
     if (by.length === 0) throw new RangeError("Groups need at least one field to group by");
     this.#fields = by.map((name, i) => {
-      if (!source.has(name)) throw new Error(`Unknown grouping field "${name}"`);
+      if (!known(source, name)) throw new Error(`Unknown grouping field "${name}"`);
       const kind = source.kind(name);
       if (kind === "geometry") throw new Error(`Rows cannot group by geometry ("${name}")`);
       if (by.indexOf(name) !== i) throw new Error(`Grouping field "${name}" is given twice`);
@@ -405,6 +406,7 @@ export class RowGroups<
       level.unmark();
       keepers.set(level.table, this as unknown as RowGroups);
       setContributors(this.#record(level));
+      if (learning.has(source) && !source.length) learning.add(level.table);
     }
     this.table = this.#levels.at(-1)!.table as unknown as Table<R>;
 
@@ -1882,6 +1884,7 @@ export class RowGroups<
 
   /** A level's groups `from` to `to` as columns: labels for category keys, numbers for the rest, times on their field's clock; labels tagged for a new table. */
   #columns(level: GroupLevel, from: number, to: number, tagged: boolean) {
+    const source = this.#source;
     const levels = this.#levels;
     const fields = this.#fields;
     const keys: ColumnInput[] = [];
@@ -1898,16 +1901,19 @@ export class RowGroups<
         const values = new Float64Array(groups.length);
         for (let i = 0; i < groups.length; i++)
           values[i] = (at.values[groups[i]!] as number | null) ?? Number.NaN;
-        keys[depth] = kind === "time" ? timeOn(this.#source.clock(name), values) : values;
+        keys[depth] = kind === "time" ? timeOn(source.clock(name), values) : values;
       }
       for (let i = 0; depth > 0 && i < groups.length; i++) groups[i] = at.parents[groups[i]!]!;
     }
     const columns: Record<string, ColumnInput> = Object.create(null);
+    // What is made of a field no rows tell of yet is as unknown.
     keys.forEach((column, depth) => {
-      columns[fields[depth]!.name] = column;
+      const { name } = fields[depth]!;
+      if (!absent(source, name)) columns[name] = column;
     });
-    level.aggregates.forEach(({ name }, k) => {
-      columns[name] = level.column(k, from, to, tagged);
+    this.aggregates.forEach(({ name, field }, k) => {
+      if (field === undefined || !absent(source, field))
+        columns[name] = level.column(k, from, to, tagged);
     });
     return columns;
   }

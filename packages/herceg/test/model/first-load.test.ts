@@ -75,6 +75,26 @@ describe("a chart's first code", () => {
     expect(first.shown).toEqual(drawn({ marks: whole }, staticCompilers()).shown);
   });
 
+  it("draws rows, and none, as it does tables", () => {
+    const rows = [
+      { day: new Date("2026-01-01"), region: "EU", revenue: 1200 },
+      { day: new Date("2026-01-02"), region: "US", revenue: 3400 },
+    ];
+    pageReading("tomato");
+    const y1 = { format: money };
+    for (const data of [rows, [] as typeof rows])
+      for (const marks of [
+        [line(data, { x, y, opacity: 0.5 }), area(data, { x, y, opacity: 0.4 })],
+        [point(data, { x, y, color: "region" })],
+        [point(data, { x, y, color: "tomato" }), bar(data, { x, y, labels: y1 })],
+      ]) {
+        const first = drawn({ y: y1, marks });
+        expect(first.lacks).toEqual([false, false, false, false]);
+        expect(first.shown).toEqual(drawn({ y: y1, marks }, staticCompilers()).shown);
+        expect(first.shown.svg.includes("No data")).toBe(data.length === 0);
+      }
+  });
+
   it.each(["#oops", "rgbbad"])(
     "loads what refuses %s, which the browser reads as no color",
     (color) => {

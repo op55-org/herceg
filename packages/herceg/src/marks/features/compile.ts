@@ -481,6 +481,7 @@ function compile(
       config.locale,
     );
   marks.forEach((mark, at) => {
+    if (mark.blank) return;
     // Named by its place among the chart's marks, layout marks included.
     const index = identities.positions[at]!;
     const spec = mark.spec as { type: string; id?: string; color?: unknown };
@@ -735,7 +736,7 @@ function compile(
       }
     }
   // A chart-level option no mark reads is refused, as a projection without maps is.
-  if (declared && !colorRead)
+  if (declared && !colorRead && !marks.some((mark) => mark.blank))
     throw new kit.ChartError({
       code: "invalid-option",
       path: "scales.color",
@@ -902,6 +903,8 @@ function followingText(
       `${where.path} panel: the text follows mark "${from.mark}", drawn in ${panel === undefined ? "no panel" : `panel "${panel}"`}; draw it there too`,
     );
   checkAt(from.at, `${at}.at`);
+  const nothing = { use() {}, palette: (base: Palette) => base, attach() {} };
+  if (source.blank) return nothing;
   const edge = edgeOf(source, from.edge, at);
   const label = typeof spec.label === "string" ? { text: spec.label } : spec.label;
   checkContent(label.content, `${where.path} label.content`);
@@ -913,9 +916,7 @@ function followingText(
       : label.text!,
   ];
   return {
-    use() {},
-    palette: (base) => base,
-    attach() {},
+    ...nothing,
     ...placing(
       kit,
       {

@@ -12,7 +12,7 @@
 import type { Expression } from "../data/expression.ts";
 import { type GroupKey, groupId, groupRows, type RowGroups } from "../data/groups.ts";
 import { keyComparator, positions, type SortKey } from "../data/order.ts";
-import { type RowView, rowView } from "../data/row-view.ts";
+import { RowView } from "../data/row-view.ts";
 import type { Schema, Table, TimeField } from "../data/table.ts";
 import { rowTotals } from "../data/totals.ts";
 import { missingValue } from "../fields/values.ts";
@@ -534,7 +534,7 @@ export class MemorySource<S extends Schema = Schema> implements GridSource<S> {
           group!.aggregate.map(aggregateAs),
         )
       : { table, names: levels.map(({ field }) => field) };
-    const view = rowView(keyed.table, {
+    const view = new RowView(keyed.table, {
       ...(query.filter !== undefined && { filter: query.filter as Expression }),
       ...(sort.length > 0 && { sort }),
     });

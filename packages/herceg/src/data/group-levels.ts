@@ -22,6 +22,7 @@ import type {
   GroupOp,
   NamedAggregate,
 } from "./groups.ts";
+import { known } from "./origin.ts";
 import { Table, type TableChange } from "./table.ts";
 
 /**
@@ -75,7 +76,7 @@ export function checkAggregates(
     if (field === undefined) {
       if (op !== "count") throw new TypeError(`${where}: ${op} needs a field`);
     } else {
-      if (!source.has(field)) throw new Error(`${where}: unknown field "${field}"`);
+      if (!known(source, field)) throw new Error(`${where}: unknown field "${field}"`);
       const kind = source.kind(field);
       if (kind === "geometry")
         throw new TypeError(

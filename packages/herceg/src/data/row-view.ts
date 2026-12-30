@@ -10,6 +10,7 @@ import { bisect, indexIn } from "./bisect.ts";
 import { Expr } from "./expr.ts";
 import { compileExpression, type Expression } from "./expression.ts";
 import { rowComparator, rowSorter, type SortKey } from "./order.ts";
+import { known } from "./origin.ts";
 import type { ReadonlyRowSet } from "./row-set.ts";
 import type { DataSelection, SelectionStore } from "./selection.ts";
 import {
@@ -18,6 +19,7 @@ import {
   type Schema,
   type Table,
   type TableChange,
+  tableOf,
   writesOf,
 } from "./table.ts";
 
@@ -340,7 +342,7 @@ export class RowView<S extends Schema = Schema> {
       ),
     );
     for (const { field } of sort) {
-      if (!source.has(field)) throw new Error(`Unknown sort field "${field}"`);
+      if (!known(source, field)) throw new Error(`Unknown sort field "${field}"`);
       if (source.kind(field) === "geometry")
         throw new Error(`Rows cannot sort by geometry ("${field}")`);
     }
@@ -686,12 +688,18 @@ export type MarkData = TableData | RowView<any>;
 export type SchemaIn<D> = D extends Table<infer S> | RowView<infer S>
   ? S
   : D extends readonly (infer R)[]
-    ? RowSchema<R>
+    ? // An empty list written out, whose rows may be any.
+      [R] extends [never]
+      ? Schema
+      : RowSchema<R>
     : Schema;
 
-/** Views a table's rows; see `RowView`. */
-export function rowView<S extends Schema>(source: Table<S>, query?: RowQuery<S>): RowView<S> {
-  return new RowView(source, query);
+/** Views the rows of a table, or of an array of row objects read as `fromRows` does; see `RowView`. */
+export function rowView<D extends TableData>(
+  source: D,
+  query?: RowQuery<SchemaIn<D>>,
+): RowView<SchemaIn<D>> {
+  return new RowView(tableOf(source, "rowView") as unknown as Table<SchemaIn<D>>, query);
 }
 
 /** A query's selection checked against the view's table (types check the rest), its lists copied. */

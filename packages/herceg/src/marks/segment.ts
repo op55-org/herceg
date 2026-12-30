@@ -23,7 +23,7 @@ import type {
   SegmentSpec,
   SegmentWidthSpec,
 } from "../spec/spec.ts";
-import { sourceOf, specOf } from "./build.ts";
+import { markOf, sourceOf, specOf } from "./build.ts";
 import { namesColor } from "./colored.ts";
 import {
   type CustomCore,
@@ -675,7 +675,10 @@ export function segment<D extends MarkData>(
   const [table, view] = sourceOf(data, "segment");
   const spec = specOf<SegmentSpec>("segment", SEGMENT_NAMES, options, table);
   return made(
-    segmentMark(spec, table, view) as unknown as TableMark<Frozen<SegmentSpec>, SchemaIn<D>>,
+    markOf(table, spec, () => segmentMark(spec, table, view)) as unknown as TableMark<
+      Frozen<SegmentSpec>,
+      SchemaIn<D>
+    >,
     "segment",
     options,
   );

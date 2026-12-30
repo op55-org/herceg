@@ -39,7 +39,7 @@ import type { ChannelsSpec, RowChannelsSpec } from "../spec/encoding.ts";
 import { ChartError } from "../spec/errors.ts";
 import { dashPattern } from "../style/dash.ts";
 import type { Theme } from "../theme.ts";
-import { definedFields, sourceOf } from "./build.ts";
+import { definedFields, markOf, sourceOf } from "./build.ts";
 import { ShapeIndex } from "./custom-shapes.ts";
 import type {
   DrawnMark,
@@ -569,6 +569,24 @@ export interface CustomMark extends ChartMark<Frozen<CustomSpec>> {
   redraw(): void;
 }
 
+const customSpec = (options: Partial<CustomDataOptions<Schema>>): CustomSpec => ({
+  type: "custom",
+  ...definedFields(options, [
+    "id",
+    "itemKey",
+    "axis",
+    "zero",
+    "facet",
+    "panel",
+    "clip",
+    "zIndex",
+    "pick",
+    "inspect",
+    "legend",
+    "description",
+  ]),
+});
+
 class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
   declare readonly [MARK]: true;
   readonly spec: Frozen<CustomSpec>;
@@ -631,23 +649,7 @@ class CustomShapeMark implements Mark<Frozen<CustomSpec>>, CustomMark {
     core?: CustomCore,
   ) {
     const type = core?.spec.type ?? "custom";
-    const spec: CustomSpec = {
-      type: "custom",
-      ...definedFields(options, [
-        "id",
-        "itemKey",
-        "axis",
-        "zero",
-        "facet",
-        "panel",
-        "clip",
-        "zIndex",
-        "pick",
-        "inspect",
-        "legend",
-        "description",
-      ]),
-    };
+    const spec = customSpec(options);
     if (options.zero !== undefined && options.zero !== "x" && options.zero !== "y")
       throw new TypeError(
         `custom zero: expected "x" or "y"; received ${JSON.stringify(options.zero)}`,
@@ -1449,5 +1451,9 @@ export function custom(
   const [table, view] = second ? sourceOf(first as MarkData, "custom") : [];
   const options = (second ?? first) as CustomDataOptions<Schema>;
   refuseUnknown("custom", options, CUSTOM_NAMES);
-  return made(new CustomShapeMark(table, options, view), "custom", options);
+  return made(
+    markOf(table, customSpec(options), () => new CustomShapeMark(table, options, view)),
+    "custom",
+    options,
+  );
 }

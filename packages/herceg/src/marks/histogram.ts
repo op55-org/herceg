@@ -43,7 +43,7 @@ import type {
   HistogramSpec,
 } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
-import { settleRamp, sourceOf, specOf } from "./build.ts";
+import { markOf, settleRamp, sourceOf, specOf } from "./build.ts";
 import { colored } from "./colored.ts";
 import { dataOptions } from "./data-options.ts";
 import { BandShares, STILL } from "./dodge.ts";
@@ -1740,12 +1740,11 @@ export function histogram<D extends MarkData>(
   const spec = specOf<HistogramSpec>("histogram", HISTOGRAM_NAMES, options, table, other);
   settleRamp(spec as Histogram2DSpec);
   return made(
-    (both
-      ? new Histogram2DMark(spec as Histogram2DSpec, table, view)
-      : new HistogramMark(spec as Histogram1DSpec, table, view)) as unknown as TableMark<
-      Frozen<HistogramSpec>,
-      SchemaIn<D>
-    >,
+    markOf<object, HistogramSpec>(table, spec, () =>
+      both
+        ? new Histogram2DMark(spec as Histogram2DSpec, table, view)
+        : new HistogramMark(spec as Histogram1DSpec, table, view),
+    ) as unknown as TableMark<Frozen<HistogramSpec>, SchemaIn<D>>,
     "histogram",
     options,
   );

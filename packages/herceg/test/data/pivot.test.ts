@@ -17,7 +17,7 @@ import {
 } from "../../src/data/pivot.ts";
 import { DENSE_ENTRIES } from "../../src/data/pivot-index.ts";
 import { rowView } from "../../src/data/row-view.ts";
-import { type Schema, type Table, table } from "../../src/data/table.ts";
+import { type Table, table } from "../../src/data/table.ts";
 
 const OPS = {
   n: count(),
@@ -740,7 +740,7 @@ describe("row pivots", () => {
 
   it("check their fields and aggregates", () => {
     const t = table({ region: category(["eu"]), key: category(["api"]), ms: [1] });
-    const view = rowView(t) as unknown as ReturnType<typeof rowView<Schema>>;
+    const view = rowView(t) as unknown as ReturnType<typeof rowView<Table>>;
     const make = (options: object) =>
       pivotRows(view, { rows: "region", pivot: "key", ops: { n: count() }, ...options } as never);
     expect(() => make({ rows: "nope" })).toThrow('Unknown pivot field "nope"');

@@ -26,6 +26,7 @@ import {
   type ResultValue,
   RowGroups,
 } from "./groups.ts";
+import { known } from "./origin.ts";
 import { buildIndex, type CrosstabIndex, indexBytes, released } from "./pivot-index.ts";
 import { PivotTotals } from "./pivot-totals.ts";
 import type { RowView } from "./row-view.ts";
@@ -278,7 +279,7 @@ export class RowPivot<
     const source = view.source as unknown as Table;
     const { rows, pivot } = options;
     for (const field of [rows, pivot]) {
-      if (!source.has(field)) throw new Error(`Unknown pivot field "${field}"`);
+      if (!known(source, field)) throw new Error(`Unknown pivot field "${field}"`);
       if (source.kind(field) === "geometry")
         throw new Error(`Rows cannot pivot by geometry ("${field}")`);
     }

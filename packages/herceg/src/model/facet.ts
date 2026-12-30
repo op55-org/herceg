@@ -6,6 +6,7 @@
 // list of the rows in that panel.
 
 import type { NumericArray } from "../data/column.ts";
+import { absent } from "../data/origin.ts";
 import type { Table } from "../data/table.ts";
 import type { AxisOptions } from "../guides/options.ts";
 import { aligned } from "../layout/place.ts";
@@ -214,7 +215,7 @@ export class Facet implements PanelLayout {
         );
     for (const mark of marks) {
       const { type } = mark.spec;
-      if (!mark.table || mark.spec.facet === "repeat") continue;
+      if (!mark.table || mark.blank || mark.spec.facet === "repeat") continue;
       const repeat = `give it facet: "repeat" to draw it whole in every panel`;
       // A tree's merges have no facet values to split by.
       if (type === "dendrogram")
@@ -232,6 +233,7 @@ export class Facet implements PanelLayout {
   /** Refuses a table a `type` mark reads that the fields cannot split; `remedy` ends the message. */
   #splitting(type: string, table: Table, remedy: string): void {
     for (const field of this.fields) {
+      if (absent(table, field)) continue;
       if (!table.has(field))
         throw new Error(`${type}: no field "${field}" to split into facet panels${remedy}`);
       const kind = table.kind(field);

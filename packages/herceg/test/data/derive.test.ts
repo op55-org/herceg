@@ -1262,7 +1262,7 @@ describe("source conditions", () => {
   // row exactly where its rewrite holds for the source row behind it.
   const aligned = (
     steps: (
-      d: ReturnType<typeof derive<{ day: "number"; region: "category"; amount: "number" }>>,
+      d: ReturnType<typeof derive<Table<{ day: "number"; region: "category"; amount: "number" }>>>,
     ) => { table(): object },
     conditions: Expression[],
     source = days(),

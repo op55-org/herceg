@@ -81,8 +81,12 @@ expectTypeOf<Typed>().toEqualTypeOf<{
   status: "category";
   value: "number";
 }>();
-// @ts-expect-error only the rows' fields have types
-fromRows([{ at: 1 }], { types: { other: "time" } });
+// It declares fields no row's type has, and rows of several shapes have every shape's fields.
+const declared = fromRows([{ x: 1 }, { x: 2, y: "a" }] as const, { types: { z: "time" } });
+type Declared = typeof declared extends Table<infer S extends Schema> ? S : never;
+expectTypeOf<Declared>().toEqualTypeOf<{ x: "number"; y: "category"; z: "time" }>();
+// @ts-expect-error no such kind
+fromRows([{ at: 1 }], { types: { at: "date" } });
 
 // A calendar bucket of a time is a time; arithmetic on one gives a number.
 const months = derive(t)

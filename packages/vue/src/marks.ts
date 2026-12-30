@@ -52,14 +52,14 @@ import {
   violin,
   waterfall,
 } from "herceg";
-import { lacksRows, spelledAs } from "herceg/internal";
+import { awaitsData, spelledAs } from "herceg/internal";
 import { camelize, toRaw } from "vue";
 import { partComponent } from "./parts.ts";
 
 /**
  * Props of a mark component: the mark's options, and its `data`, a table,
  * an array of row objects, or for marks showing rows a row view. While it is
- * undefined, null, or an array of no rows, the chart is without the mark.
+ * undefined or null, on its way, the chart is without the mark.
  */
 export type WithData<O, D> = O & { data: D | null | undefined };
 
@@ -123,8 +123,7 @@ export function builtFrom<T>(
 /**
  * A vnode's props as options: kebab-case names camelized (each one's name
  * as written kept in `written`), bare `flags` (`<Area stack />`) true, and
- * values without Vue's proxies: copies, but of rows, whose array names
- * their table.
+ * values without Vue's proxies: copies, but of rows (see `rowsOf`).
  */
 export function optionsOf(
   props: object | null,
@@ -140,10 +139,20 @@ export function optionsOf(
       value === "" && flags.includes(name)
         ? true
         : name === "data" || name === "nodes"
-          ? toRaw(value)
+          ? rowsOf(value)
           : plain(value);
   }
   return options;
+}
+
+/**
+ * Data without Vue's proxies, as every read through them costs many times
+ * one of the row's: an array of rows itself, which names their table, and
+ * whose length alone is tracked, so that rows added to it are drawn.
+ */
+function rowsOf(data: unknown): unknown {
+  if (Array.isArray(data)) void data.length;
+  return toRaw(data);
 }
 
 /**
@@ -158,7 +167,7 @@ function markComponent<D, O>(
   flags: readonly string[] = [],
 ): (props: WithData<O, D>) => null {
   const component = partComponent(name, (vnode, parts, placing) => {
-    if (lacksRows(vnode.props)) return;
+    if (awaitsData(vnode.props)) return;
     const mark = builtFrom(vnode.props, flags, (given) => {
       const { data, ...options } = placing?.props(component, given) ?? given;
       return make(data as D, options as O);
@@ -451,7 +460,9 @@ export const Custom = /* @__PURE__ */ markComponent(
   "Custom",
   (data: MarkData | undefined, { draw, pointText, ...options }: CustomDataOptions<Schema>) => {
     // A pointText given or not is another mark: without one, values are written as axes write them.
-    const key = canonical([options, data && idOf(data), !!pointText]);
+    // Rows added to an array make another too.
+    const rows = Array.isArray(data) && data.length;
+    const key = canonical([options, data && idOf(data), rows, !!pointText]);
     const held: HeldCustom = { draw, pointText, key };
     const own: CustomDataOptions<Schema> = {
       ...options,

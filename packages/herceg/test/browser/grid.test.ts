@@ -67,7 +67,7 @@ const COLUMNS: GridColumn<Requests>[] = [
 function model<S extends Schema>(
   t: Table<S>,
   columns: readonly GridColumn<S>[],
-  query?: Parameters<typeof rowView<S>>[1],
+  query?: Parameters<typeof rowView<Table<S>>>[1],
 ) {
   return createGridModel({ data: rowView(t, query), columns, locale: "en-US", timeZone: "UTC" });
 }

@@ -6,10 +6,11 @@
 // to panels, so one subplot can put categories on its y axis while another
 // puts numbers on its own.
 
-import { type Table, textOf } from "../data/table.ts";
+import { isoTime } from "../data/iso-time.ts";
+import { textOf } from "../data/table.ts";
 import { constantTime, type TimeZone } from "../format/zone.ts";
 import type { ChartAxisOptions } from "../guides/options.ts";
-import { type Mark, placedBy, typesOf } from "../marks/mark.ts";
+import { type Mark, typesOf } from "../marks/mark.ts";
 import { takes, wrongKind } from "../options/kinds.ts";
 import type { AxisSpec, ScaleScope } from "../spec/spec.ts";
 import type { AxisType } from "./axis.ts";
@@ -103,6 +104,36 @@ function settingsAt({ scale, path }: InstanceOf): string {
   return path ?? `chart ${scale}`;
 }
 
+/** Marks whose rows stand at names alone, whatever they hold. */
+const NAMED = ["boxplot", "boxen", "violin"];
+
+/**
+ * Where `marks` place dates given as text along `axis`, side by side as
+ * names, though as times they would draw as well: the first such mark, and
+ * its field. Undefined where one of the marks needs names there: it places
+ * others, takes no times, or runs along y for the names on it.
+ */
+export function textDates(
+  marks: readonly Mark[],
+  axis: "x" | "y",
+): { mark: Mark; field: string } | undefined {
+  const named = marks.filter((mark) => mark.channelKind?.(axis) === "category");
+  const fields = named.map(({ spec, table, along }) => {
+    const { [axis]: given, orient } = spec as { x?: unknown; y?: unknown; orient?: unknown };
+    const field = (given as { field?: unknown } | undefined)?.field ?? given;
+    if (typeof field !== "string" || NAMED.includes(spec.type)) return undefined;
+    if (axis === "y" && along === "y" && !orient) return undefined;
+    const labels = textOf(table!, field);
+    return labels?.length && labels.every(isDate) ? field : undefined;
+  });
+  return fields[0] !== undefined && !fields.includes(undefined)
+    ? { mark: named[0]!, field: fields[0] }
+    : undefined;
+}
+
+/** Whether `text` writes a date, not a year or a month alone. */
+const isDate = (text: string) => text.length > 9 && !Number.isNaN(isoTime(text));
+
 /**
  * The type of one instance of a scale, from the marks its panels draw on it
  * and its `declared` type: a band scale when they place categories along it
@@ -138,12 +169,10 @@ export function instanceType(
       );
     }
     if (declared?.type) {
-      const mark = marks[banding]!;
-      const field = declared.type === "time" && placedBy(mark, channel);
-      const times =
-        field && textOf(mark.table as Table, field)
-          ? `read them as times, fromRows(rows, ${typesOf(field, '"time"')}), or `
-          : "";
+      const field = declared.type === "time" && textDates(marks, channel)?.field;
+      const times = field
+        ? `read them as times, fromRows(rows, ${typesOf(field, '"time"')}), or `
+        : "";
       throw new Error(
         `${settingsAt(where)}.type: the axis shows categories; ${times}drop "${declared.type}"`,
       );
@@ -152,8 +181,14 @@ export function instanceType(
       throw unsuitedDomain(settingsAt(where), false);
     return "band";
   }
-  const type = declared?.type ?? (kinds.includes("time") ? "time" : "linear");
   const domain = declared?.domain;
+  // Of marks without rows alone, what the axis lists says what it shows: dates its ends, or names.
+  const listed =
+    kinds.every((kind) => kind === undefined) &&
+    marks.some((mark) => mark.blank) &&
+    !!listedCategories(domain);
+  if (listed && !declared?.type && !domainEnds(domain, "UTC")) return "band";
+  const type = declared?.type ?? (listed || kinds.includes("time") ? "time" : "linear");
   if (domain && !domainEnds(domain, type === "time" ? "UTC" : undefined))
     throw unsuitedDomain(settingsAt(where), true);
   return type;

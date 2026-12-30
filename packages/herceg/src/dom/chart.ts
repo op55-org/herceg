@@ -11,7 +11,7 @@
 // visually hidden description, and the tooltip.
 
 import type { RowView } from "../data/row-view.ts";
-import { type Table, type TableChange, textOf, untold } from "../data/table.ts";
+import { type Table, type TableChange, untold } from "../data/table.ts";
 import { checkFonts, type PageFonts, USE_FONTS } from "../fonts/prepared.ts";
 import type { Fonts } from "../fonts/registry.ts";
 import type { Membership } from "../layout/align.ts";
@@ -53,7 +53,7 @@ import type { NavigatorControls } from "../model/navigator.ts";
 import { earliest } from "../model/nearest.ts";
 import type { OmissionReport } from "../model/omissions.ts";
 import type { RowLink, RowSelectionChange } from "../model/row-selection.ts";
-import { isScaleName } from "../model/scales.ts";
+import { isScaleName, textDates } from "../model/scales.ts";
 import type { SelectionOwner } from "../model/selected-rows.ts";
 import { titleText } from "../model/titles.ts";
 import { verticalOf, viewKey, withY } from "../model/value-axes.ts";
@@ -3700,7 +3700,9 @@ export class MountedChart implements Chart, ExportsScene {
 
   /** Says once that a mark places dates given as text side by side, once what finds them has loaded. */
   #tellDates(): void {
-    const info = this.#toldDates ? undefined : findDates?.(this.#model.config.marks, textOf);
+    const info = this.#toldDates
+      ? undefined
+      : findDates?.(this.#model.config.marks as readonly Mark[], textDates);
     if (!info) return;
     this.#toldDates = true;
     this.#report(new ChartError(info));

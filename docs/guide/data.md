@@ -53,19 +53,25 @@ line(sales, { x: "month", y: "revenue" }); // fields checked against the rows' t
   (`onError`, else the console), with the declaration to write.
 - **Rows that differ.** Fields are found in every row, in the order met; a
   row without one lacks its value. `fields` picks some.
-- **No rows.** An empty array has no fields for a mark to find. `types`
-  declares its fields whether or not a row has them, so a filter that
-  matches nothing still makes a chart:
-  `fromRows(matching, { types: { at: "time", total: "number" } })`.
+- **No rows.** An array of no rows, as a query may answer, is a [chart
+  without data](#charts-without-data) or a grid of headers, whatever fields
+  the options name; so is a `fromRows` of it, whatever its `types` leave
+  out, and what `groupRows` and `derive` make of either. `types` declares
+  fields for no rows too, which is what a table to append rows to needs:
+  `fromRows(matching, { types: { at: "time", total: "number" } })`. A field
+  misspelled is an error as soon as there are rows, also on a view that
+  shows none of them.
 - **One table an array.** An array is read once, and all the marks,
-  charts, and grids given it share its table. It is a snapshot: rows
-  pushed into it or edited later are not seen, and a new array is new
-  data.
+  charts, and grids given it share its table. It is read again when it is
+  next given with another number of rows. A row changed in place is not
+  seen: give a new array (`rows.map(...)`, `[...rows]`), which is new data,
+  or keep a table and [change that](#changing-data-and-streaming).
 - **Data that changes or is large** wants a table: it takes appended rows
   and edits without reading the others again ([Changing data and
   streaming](#changing-data-and-streaming)), and columns take less memory
-  than the rows they came from. What works on a table (row views, derived
-  tables, selection stores) takes `fromRows(rows)`.
+  than the rows they came from. `rowView` and `derive` take the array as
+  well; what else works on a table (selection stores, sparkline cells)
+  takes `fromRows(rows)`.
 
 ## Tables
 

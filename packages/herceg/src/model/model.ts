@@ -2365,8 +2365,9 @@ export class ChartModel {
     // are found once marks are in their panels: a category scale in one
     // subplot leaves another's alone.
     const bands: ChartBands = {};
+    // Without rows, the categories an axis lists may be all it has.
     for (const axis of ["x", "y"] as const)
-      if (this.#marks.some((mark) => mark.channelKind(axis) === "category"))
+      if (this.#marks.some((mark) => mark.blank || mark.channelKind(axis) === "category"))
         bands[axis] = this.#bandList(axis, context);
     this.#bands = bands;
     const base = this.#resolveSeries(bands, context);

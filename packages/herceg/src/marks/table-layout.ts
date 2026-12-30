@@ -7,7 +7,9 @@ import { checkTooltip } from "./tooltip-fields.ts";
 /** What marks laying out a table's rows themselves, rather than along axes, are made of. */
 export abstract class TableLayoutMark<Spec extends MarkIdentity> {
   declare readonly [MARK]: true;
-  readonly layout = true;
+  get layout(): true {
+    return true;
+  }
   readonly views = ItemViews;
   readonly spec: Frozen<Spec>;
   readonly table: Table;

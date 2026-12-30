@@ -52,13 +52,13 @@ import {
   violin,
   waterfall,
 } from "herceg";
-import { lacksRows } from "herceg/internal";
+import { awaitsData } from "herceg/internal";
 import { partElement } from "./parts.ts";
 
 /**
  * Props of a mark component: the mark's options, and its `data`, a table,
  * an array of row objects, or for marks showing rows a row view. While it is
- * undefined, null, or an array of no rows, the chart is without the mark.
+ * undefined or null, on its way, the chart is without the mark.
  */
 export type WithData<O, D> = O & { data: D | null | undefined };
 
@@ -72,7 +72,7 @@ function markElement<D, O>(
   make: (data: D, options: O) => ChartMark,
 ): (props: WithData<O, D>) => null {
   const element = partElement<WithData<O, D>>(name, (props, parts, placing) => {
-    if (lacksRows(props)) return;
+    if (awaitsData(props)) return;
     const { data, ...options } = placing?.props(element, props) ?? props;
     parts.marks.push(make(data as D, options as O));
   });
@@ -282,7 +282,9 @@ export const Custom = /* @__PURE__ */ markElement(
   "Custom",
   (data: MarkData | undefined, { draw, pointText, ...options }: CustomDataOptions<Schema>) => {
     // A pointText given or not is another mark: without one, values are written as axes write them.
-    const key = canonical([options, data && idOf(data), !!pointText]);
+    // Rows added to an array make another too.
+    const rows = Array.isArray(data) && data.length;
+    const key = canonical([options, data && idOf(data), rows, !!pointText]);
     const held: HeldCustom = { draw, pointText, key };
     const own: CustomDataOptions<Schema> = {
       ...options,

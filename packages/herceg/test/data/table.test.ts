@@ -454,6 +454,16 @@ describe("fromRows()", () => {
     expect(fromRows([new Order()], { fields: ["total"] }).numbers("total")[0]).toBe(1);
   });
 
+  it("takes names every object has as a row's where they are its own", () => {
+    const rows = JSON.parse(
+      '[{"driver":"HAM"},{"driver":"VER","constructor":"Red Bull","__proto__":3}]',
+    );
+    const t = fromRows<Record<string, unknown>>(rows);
+    expect(t.fields()).toEqual(["driver", "constructor", "__proto__"]);
+    expect([0, 1].map((row) => t.value("constructor", row))).toEqual([null, "Red Bull"]);
+    expect([0, 1].map((row) => t.value("__proto__", row))).toEqual([null, 3]);
+  });
+
   it("makes the fields types declares, whatever the rows have", () => {
     const types = { at: "time", status: "category" } as const;
     const empty = fromRows([] as { at: string; status: number }[], { types });
@@ -465,7 +475,7 @@ describe("fromRows()", () => {
     expect(() => fromRows([{ v: true }], { fields: ["v"] as never })).toThrow(
       'fromRows fields: "v" holds no numbers, strings, or Dates; leave it out',
     );
-    expect(fromRows([{ v: 1 }], { fields: ["v"], types: types as object }).fields()).toEqual(["v"]);
+    expect(fromRows([{ v: 1 }], { fields: ["v"], types: types }).fields()).toEqual(["v"]);
   });
 });
 

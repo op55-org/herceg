@@ -19,14 +19,14 @@ import type {
   TextDataOptions,
   TextOptions,
 } from "herceg";
-import { lacksRows } from "herceg/internal";
-import { getContext, setContext } from "svelte";
+import { awaitsData } from "herceg/internal";
+import { getContext, setContext, untrack } from "svelte";
 import type { Attachment } from "svelte/attachments";
 
 /**
  * Props of a mark component: the mark's options, and its `data`, a table,
  * an array of row objects, or for marks showing rows a row view. While it is
- * undefined, null, or an array of no rows, the chart is without the mark.
+ * undefined or null, on its way, the chart is without the mark.
  */
 export type WithData<O, D> = O & { data: D | null | undefined };
 
@@ -89,7 +89,7 @@ interface MarkEntry {
   readonly node: Element;
   /**
    * The component's current mark, what refused it, or undefined while its
-   * data has no rows; reading it tracks the component's props.
+   * data is on its way; reading it tracks the component's props.
    */
   readonly mark: ChartMark | Refused | undefined;
 }
@@ -166,10 +166,12 @@ export function markAnchor<D, O>(
 ): Attachment {
   const inPanel = panelled(name);
   const mark = $derived.by(() => {
-    if (lacksRows(props())) return undefined;
+    if (awaitsData(props())) return undefined;
     return built(() => {
       const { data, ...options } = props();
-      return make(data as D, inPanel(plain(options)) as O);
+      const given = inPanel(plain(options)) as O;
+      trackRows(data);
+      return untrack(() => make(data as D, given));
     });
   });
   return partAnchor(name, (node) => ({
@@ -231,6 +233,15 @@ export function panelled(name: string): <O>(options: O) => O {
 }
 
 /**
+ * `data` itself, tracking of an array of rows its length alone, so that rows
+ * added to it are drawn, and a chart of many does not follow every value.
+ */
+export function trackRows(data: unknown): unknown {
+  if (Array.isArray(data)) void data.length;
+  return data;
+}
+
+/**
  * A copy of plain arrays and objects, so a mark never sees later in-place
  * changes of `$state` it was built from, and reading the copy tracks every
  * nested value. Class instances such as tables are kept as they are.
@@ -241,7 +252,10 @@ export function plain(value: unknown): unknown {
     const object = value as Record<string, unknown>;
     return Object.fromEntries(
       // A network's nodes as they are: their array names their table.
-      Object.keys(object).map((key) => [key, key === "nodes" ? object[key] : plain(object[key])]),
+      Object.keys(object).map((key) => [
+        key,
+        key === "nodes" ? trackRows(object[key]) : plain(object[key]),
+      ]),
     );
   }
   return value;
