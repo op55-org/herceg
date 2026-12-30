@@ -32,7 +32,11 @@ export function describeChart(model: ChartModel): string {
   const items = model.layoutSummary(undefined, MAX_SERIES);
   // The title is the chart's name, which is read before its description.
   const parts = [config.description];
-  if (model.layout) parts.push(items, ...model.omissionText());
+  // What the plot says in place of data, unless told to say nothing.
+  const empty = model.empty && say("empty", "No data");
+  // Layout marks' summaries say so themselves, but for the application's own words.
+  const own = empty && config.messages?.empty ? `${empty}.` : undefined;
+  if (model.layout) parts.push(items, own, ...model.omissionText());
   else {
     // Marks with a `description` say that alone, or nothing (`annotationSummaries`).
     const series = model.series().filter((s) => model.markOf(s)?.spec.description === undefined);
@@ -90,7 +94,8 @@ export function describeChart(model: ChartModel): string {
             : say("namedAxis", "axis {name}", { name: axis });
       return `${s.label} (${which}${unit ? `, ${unit}` : ""})`;
     };
-    for (const s of series.slice(0, MAX_SERIES)) {
+    if (empty) parts.push(`${empty}.`);
+    for (const s of empty ? [] : series.slice(0, MAX_SERIES)) {
       // Rows continuity and `where` leave out are not read either.
       const drawn = model.parts(s).map((part) => part.features?.shown?.(part) ?? part);
       const mark = model.markOf(s);
@@ -120,7 +125,7 @@ export function describeChart(model: ChartModel): string {
       if (!parts.includes(s.about)) parts.push(s.about);
     }
     const count = series.length - MAX_SERIES;
-    if (count > 0) parts.push(say("moreSeries", "{count} more series.", { count }));
+    if (count > 0 && !empty) parts.push(say("moreSeries", "{count} more series.", { count }));
     parts.push(...model.omissionText());
   }
   // Charts of layout marks have no annotations or navigator.

@@ -84,6 +84,7 @@ A complete German set is in
 | `renderFailed` | Chart could not be rendered |
 | `updateFailed` | Chart update failed; showing previous data. |
 | `and` | {first} and {second} |
+| `empty` | No data |
 
 ### The description
 

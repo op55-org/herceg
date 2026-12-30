@@ -283,6 +283,25 @@ In a spec, `orderBy` makes a columns entry an ordered table:
 alone keeps the newest rows of an ordinary table). In Python, pass
 `hg.ordered_table(df, by="time", max_rows=180_000)` as a chart's data.
 
+## Charts without data
+
+A chart whose marks have no rows, or no row with a value, says "No data" in
+the middle of its plot, until the first value comes. Its description says it
+too, and so do its exports. Series a legend hides and rows outside the view
+are data all the same; a chart of annotations alone, and a plot too small
+for the words, stay as they are.
+
+The words are the chart's `empty` [message](messages.md), and `""` shows
+none:
+
+```ts
+createChart(element, { marks, messages: { empty: "No orders match these filters" } });
+```
+
+```python
+hg.Chart(orders, messages={"empty": "No orders match these filters"}).line(x="day", y="total")
+```
+
 ## What charts leave out
 
 Some rows cannot be drawn: a bar's category is missing, a value is NaN, a

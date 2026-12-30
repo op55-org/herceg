@@ -1882,6 +1882,11 @@ export class ItemViews {
     return arrives && name ? `${name}: ${text}` : (text ?? "");
   }
 
+  /** Whether the last scene drew an item. */
+  get drew(): boolean {
+    return this.#views.some(({ result }) => result.count > 0);
+  }
+
   /**
    * What each layout mark left out as last drawn, by its index among the
    * chart's marks (each layer of a map or a 3D box by its own): over the

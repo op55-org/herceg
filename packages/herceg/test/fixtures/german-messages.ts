@@ -41,6 +41,7 @@ export const GERMAN = {
     one: "{name}: {count} Punkt von {min} bis {max}, zuletzt {last}",
     other: "{name}: {count} Punkte von {min} bis {max}, zuletzt {last}",
   },
+  empty: "Keine Daten",
   seriesEmpty: "{name}: keine Daten",
   moreSeries: { one: "{count} weitere Datenreihe.", other: "{count} weitere Datenreihen." },
   readKeys: "Diagramm fokussieren und Werte mit den Pfeiltasten lesen.",

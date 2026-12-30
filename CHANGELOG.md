@@ -82,6 +82,7 @@ as a portable JSON spec. Custom drawing code stays in the application.
   on, and switch with it ([themes](docs/guide/styling.md#themes)).
   [Palettes, and linear and log color ramps](docs/guide/styling.md),
   which can [fade in from transparent](docs/guide/styling.md#continuous-color).
+  A chart whose data is empty [says so](docs/guide/data.md#charts-without-data).
   [Field displays](docs/guide/fields.md) can mark missing values as
   expected or give them their own category, including separate missing
   sources and targets in a Sankey diagram. [Inspected values](docs/guide/axes-and-legends.md#how-inspected-values-are-written)

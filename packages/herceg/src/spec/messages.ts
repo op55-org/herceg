@@ -38,6 +38,8 @@ export interface ChartMessages {
   updateFailed?: string;
   /** "{first} and {second}": what joins the kinds of marks, the axes of a selection, and a grid's fields. */
   and?: string;
+  /** "No data": over the plot of a chart whose marks hold no value, and in its description; "" for nothing there. */
+  empty?: string;
 
   // Its description
 

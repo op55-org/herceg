@@ -2150,6 +2150,7 @@ export class ChartModel {
       }
       break;
     }
+    if (this.empty) this.#sayEmpty(scene, measure);
     // Series and items a stream left behind let go of what they stood for.
     this.hidden.prune();
     const { behind } = scene.theme;
@@ -4626,17 +4627,12 @@ export class ChartModel {
    */
   #inside(head: Furniture, panels: readonly Panel[]): Guide[] {
     if (panels.length === 0) return [];
-    const plots = panels.map(({ plot }) => plot);
     return head.inside.flatMap((legend) => {
       const { place } = legend;
       let box: Rect;
       let surface: string | undefined;
       if (place.scope === "chart") {
-        const x = Math.min(...plots.map((p) => p.x));
-        const y = Math.min(...plots.map((p) => p.y));
-        const right = Math.max(...plots.map((p) => p.x + p.width));
-        const bottom = Math.max(...plots.map((p) => p.y + p.height));
-        box = { x, y, width: right - x, height: bottom - y };
+        box = spanOf(panels);
       } else {
         const name = place.panel;
         const panel = name === undefined ? panels[0] : panels.find(({ key }) => key === name);
@@ -5046,6 +5042,60 @@ export class ChartModel {
     return labelOf(field, table, this.#featured?.fields);
   }
 
+  /**
+   * Whether the chart has marks of data and none holds a value, which its
+   * plot and description then say: no rows, or none with a value, whatever
+   * the view shows and the legend hides. Marks that describe themselves
+   * (annotations, custom marks) are none of data.
+   */
+  get empty(): boolean {
+    const marks = this.#config.marks as readonly Mark[];
+    if (this.#items?.drew || marks.every((mark) => mark.describe)) return false;
+    return marks.every((mark, i) => {
+      const rows = viewOf(mark)?.length ?? tablesOf(mark).reduce((n, t) => n + t.length, 0);
+      if (mark.describe || rows === 0) return true;
+      const series = this.#panelMarks.flatMap((drawn) => (drawn.mark === mark ? drawn.series : []));
+      const along = mark.along ?? "x";
+      // Series of bins and boxes hold what rows with values make.
+      if (series.some((s) => (mark.summarizes ? s.length > 0 : startsDrawn(s, along))))
+        return false;
+      const { facts, tallies } = this.#tally();
+      const left = (
+        isLayoutMark(mark) ? this.#items?.omissions().get(i) : tallies.get(mark)
+      )?.list();
+      const read = mark.summarizes ? [] : series.flatMap((s) => facts.get(s.key) ?? []);
+      // Rows left out for more than lacking a value (a log axis takes no negative one) have one.
+      if (read.length > 0)
+        return (
+          read.every(({ count }) => count === 0) &&
+          !left?.some(({ reason }) => reason !== "missing-value")
+        );
+      // Other marks count the rows they leave out for lack of a value.
+      let missing = 0;
+      // Those a field expects are among them.
+      for (const { reason, count } of left ?? []) if (reason === "missing-value") missing += count;
+      return missing >= rows;
+    });
+  }
+
+  /** Writes that there is no data over the middle of the plots, where they have the room. */
+  #sayEmpty(scene: Scene, measure: MeasureText): void {
+    const text = this.say("empty", "No data");
+    const { x, y, width, height } = spanOf(scene.panels);
+    // Grid lines may cross the middle.
+    const paint = { ...this.#styles.axisText("tickLabel", "x", 0), halo: "auto" as const };
+    if (!text || !(measure(text, paint.css) <= width && paint.lineHeight <= height)) return;
+    const at = { x: x + width / 2, y: y + height / 2, angle: 0 } as const;
+    const under = plotSurface(this.#styles.plot(0)?.fill) ?? surface(this.#theme);
+    scene.guides.push({
+      kind: "caption",
+      key: "empty",
+      items: [
+        textItem(text, { ...at, anchor: "middle", baseline: "middle" }, paint, under, measure),
+      ],
+    });
+  }
+
   /** What the last scene's series marks left out, read again once what it depends on changes. */
   #tally(): Tallied {
     const config = this.#config;
@@ -5312,6 +5362,30 @@ export class ChartModel {
     // Joined layout marks (a 3D chart's box) keep their geometry buffers.
     this.#layouts = [];
   }
+}
+
+/** The area the plots of `panels` span. */
+function spanOf(panels: readonly Panel[]): Rect {
+  const plots = panels.map(({ plot }) => plot);
+  const x = Math.min(...plots.map((p) => p.x));
+  const y = Math.min(...plots.map((p) => p.y));
+  const right = Math.max(...plots.map((p) => p.x + p.width));
+  const bottom = Math.max(...plots.map((p) => p.y + p.height));
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+/** Whether one of the first rows of `s`, placed `along` an axis, has a value, so that they need not all be read. */
+function startsDrawn(s: Series, along: "x" | "y"): boolean {
+  const { rows, length, features } = s;
+  const low = s.range ? (along === "x" ? s.y0 : s.x0) : undefined;
+  for (let k = 0; k < Math.min(length, 1000); k++) {
+    const row = rows === undefined ? k : rows[k]!;
+    const held = [s[along], s.values, low].every(
+      (column) => !column || Number.isFinite(column[row]!),
+    );
+    if (held && features?.drawn?.(row) !== false) return true;
+  }
+  return false;
 }
 
 /** The chart's furniture as `#furniture` places it, and the room it keeps from the panels. */

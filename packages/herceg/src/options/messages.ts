@@ -12,6 +12,7 @@ export const MESSAGE_PLACES = {
   renderFailed: "",
   updateFailed: "",
   and: "first second",
+  empty: "",
   chartSummary: "kinds count",
   line: "",
   area: "",

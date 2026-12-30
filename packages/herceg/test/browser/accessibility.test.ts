@@ -300,7 +300,7 @@ describe("the accessibility tree", () => {
     expect(description.textContent).toContain("a: 48 points");
     passSecond();
     view.setQuery({ filter: false });
-    await expect.poll(() => description.textContent, { timeout: 3000 }).toContain("a: no data");
+    await expect.poll(() => description.textContent, { timeout: 3000 }).toContain("No data.");
   });
 
   it("keeps the navigator's description current without live pan announcements", async () => {

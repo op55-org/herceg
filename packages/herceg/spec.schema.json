@@ -2667,6 +2667,11 @@
           "description": "\"{first} and {second}\": what joins the kinds of marks, the axes of a selection, and a grid's fields.",
           "type": "string"
         },
+        "empty": {
+          "title": "Empty",
+          "description": "\"No data\": over the plot of a chart whose marks hold no value, and in its description; \"\" for nothing there.",
+          "type": "string"
+        },
         "chartSummary": {
           "title": "Chart summary",
           "description": "\"{kinds} with {count} series.\"",
