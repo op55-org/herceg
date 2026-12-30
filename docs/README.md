@@ -8,7 +8,7 @@ what it draws in the [gallery](gallery/README.md).
 
 | Guide | Covers |
 | --- | --- |
-| [Getting started](guide/getting-started.md) | Install, a first chart, chart options, the chart handle, updates, errors, bundling |
+| [Getting started](guide/getting-started.md) | Install, a first chart, chart options, the chart handle, updates |
 | [Data](guide/data.md) | Tables, field kinds, streaming, what charts leave out, derived tables, row views, selections, row groups, row totals, pivots, data in Python |
 | [Marks](guide/marks.md) | Lines, areas, bars, points, heatmaps, annotations, encodings, custom marks |
 | [Statistical charts](guide/statistical-charts.md) | Histograms, hexagonal bins, box plots, boxen, violins, error bars, rugs, contours, dendrograms |
@@ -27,6 +27,7 @@ what it draws in the [gallery](gallery/README.md).
 | [Large data](guide/large-data.md) | Renderers, level of detail, WebGL points, streaming, many charts |
 | [Grids](guide/grids.md) | Virtualized grids, grouped rows, pivots, remote grids |
 | [React, Vue, and Svelte](guide/frameworks.md) | The framework adapters |
+| [Charts in production](guide/production.md) | When a chart cannot draw, content security policies, bundling |
 | [What each mark supports](guide/support.md) | Shared behaviors by mark |
 
 ### Python

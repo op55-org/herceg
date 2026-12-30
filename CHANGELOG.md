@@ -25,11 +25,11 @@ as a portable JSON spec. Custom drawing code stays in the application.
   take chart options as props and `hostAttrs` for extra HTML attributes.
   In throw mode adapters throw only errors that prevent drawing
   (`ChartError.fatal`). Layer failures still reach error handlers, and so
-  does a canvas [the browser gives no context](docs/guide/getting-started.md#when-a-chart-cannot-draw).
+  does a canvas [the browser gives no context](docs/guide/production.md#when-a-chart-cannot-draw).
   Unknown options are refused with a suggested spelling where possible, or
   Herceg's name for the one another library uses, and so are values of the
   wrong kind, such as text for a format or one mark in place of a list.
-  Charts and grids support [content security policies](docs/guide/getting-started.md#content-security-policies)
+  Charts and grids support [content security policies](docs/guide/production.md#content-security-policies)
   that block inline styles.
 - **Charts.** [Lines, areas, bars, waterfalls, points, heatmaps, annotations,
   and custom marks](docs/guide/marks.md), [statistical charts](docs/guide/statistical-charts.md)

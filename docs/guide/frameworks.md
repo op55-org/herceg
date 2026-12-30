@@ -624,7 +624,7 @@ page](interaction.md#floating-over-the-page)).
 
 A refused mark or prop, code that fails to load, or a frame that fails on
 new data shows in the chart's place as the engine shows it
-([Errors](getting-started.md#when-a-chart-cannot-draw)), and the error
+([Errors](production.md#when-a-chart-cannot-draw)), and the error
 event hears of each `ChartError`. With `errorMode="throw"` (Vue
 `error-mode="throw"`), the adapter throws in render only when the error
 prevents the requested chart or frame from drawing (`error.fatal`). If a
@@ -730,7 +730,7 @@ container may keep no size of its own: give it a class (`className` in React,
 `class` in Vue and Svelte) whose rule in the page's stylesheet gives it the
 size its `width` and `height` would (its container's width by 320 px by
 default). The server's markup carries the class
-([Content security policies](getting-started.md#content-security-policies)).
+([Content security policies](production.md#content-security-policies)).
 
 ## Grids
 

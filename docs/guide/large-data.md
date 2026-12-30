@@ -37,7 +37,7 @@ readers search or copy more than 4,000.
 
 Where the browser gives a chart's canvas no 2D context, as with too many
 canvases on a page, the chart reports `"render-failed"`
-([When a chart cannot draw](getting-started.md#when-a-chart-cannot-draw));
+([When a chart cannot draw](production.md#when-a-chart-cannot-draw));
 `renderer: "svg"` draws without a canvas, except heatmaps and 2D histograms
 with more than 4,096 cells in view, whose image a canvas encodes: show fewer
 cells there.

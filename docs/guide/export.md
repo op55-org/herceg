@@ -370,7 +370,7 @@ Static SVG says how it looks in presentation attributes, without style
 elements or attributes, so it draws alike inlined into a page whose content
 security policy refuses inline styles; only a chart with supplied fonts
 turns kerning off in a style attribute
-([Content security policies](getting-started.md#content-security-policies)).
+([Content security policies](production.md#content-security-policies)).
 
 A file cannot lay itself out again, so no export keeps text at its pixel
 size while the rest scales. Choose a fixed size, a fluid SVG that scales as
@@ -600,7 +600,7 @@ snapshot = chart.to_snapshot(id_prefix="latency")
 - The markup lays the chart out with style attributes. Under a content
   security policy that refuses them, the chart shows unsized, its legend
   under it, until `hydrateChart` takes it over and lays it out as without
-  the policy ([Content security policies](getting-started.md#content-security-policies)).
+  the policy ([Content security policies](production.md#content-security-policies)).
 
 ## Charts from specs
 
@@ -799,7 +799,7 @@ load fails the charts needing it with a `load-failed` error (`payload: the
 code of "contour" marks could not load (...); check that the page serves
 every file of herceg's assets`), and the next chart tries again.
 `herceg/spec`'s `chartFromSpec` and `loadSpec` carry every mark and stay
-synchronous. [Bundling an application](getting-started.md#bundling-an-application)
+synchronous. [Bundling an application](production.md#bundling-an-application)
 says how the files of charts written in TypeScript load.
 
 Fragments report through DOM events that bubble and cross shadow roots

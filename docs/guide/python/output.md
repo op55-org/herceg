@@ -229,7 +229,7 @@ web.fragment(requests_chart(), id="requests", data_url="/charts/requests.bin")
   `web.fragment`, whose style element reserves the chart's size: a policy
   of styles by nonce (`style-src 'self' 'nonce-...'`) needs nothing else,
   even with `style-src-attr 'none'`, since the engine styles what it draws
-  through the CSSOM ([Content security policies](../getting-started.md#content-security-policies)).
+  through the CSSOM ([Content security policies](../production.md#content-security-policies)).
   `data_url` needs `connect-src`, and a [street map](../maps.md#street-maps)
   its tile server in `img-src`.
 - Without JavaScript, a fragment says the chart needs it.
