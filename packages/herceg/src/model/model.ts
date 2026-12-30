@@ -2646,7 +2646,7 @@ export class ChartModel {
     // One legend per distinct scale or key: marks sharing a scale share one.
     // Legends the guides list show parts with the automatic legend off.
     const legends = config.legend !== false || !!this.#compiled?.legends;
-    const format = (value: number) => formatNumber(value, locale);
+    const format = numberFormatter(locale);
     // Layout marks' color scales (a choropleth's) first, as a chart of one draws them.
     const parts = new Map<string, LegendPart>(legends ? this.items?.legends() : undefined);
     for (const { mark, series } of legends ? base : []) {
@@ -4996,7 +4996,7 @@ export class ChartModel {
   formatsOf(mark?: Mark, panel?: string): AxisFormat {
     const view = this.#viewOf(mark, panel);
     const last = view?.inspector;
-    const fallback = (value: number) => formatNumber(value, this.#config.locale);
+    const fallback = numberFormatter(this.#config.locale);
     return {
       x: last?.formatOf(mark, "x") ?? fallback,
       y: last?.formatOf(mark, "y") ?? fallback,

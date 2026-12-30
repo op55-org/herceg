@@ -1,12 +1,18 @@
-import { rectMarkup, SvgPath } from "../draw/markup.ts";
+import { SvgPath } from "../draw/markup.ts";
 import { encodeInPage } from "../render/canvas.ts";
-import { clipId, cutToChart, gridElement, guidesMarkup, underMarkup } from "../render/svg.ts";
+import {
+  clipId,
+  clipMarkup,
+  cutToChart,
+  gridElement,
+  guidesMarkup,
+  underMarkup,
+} from "../render/svg.ts";
 import { eachPainted } from "../scene/paint.ts";
 import {
   type Geometry,
   type Panel,
   plotCuts,
-  type Rect,
   type Scene,
   type SvgContext,
   type SvgElement,
@@ -309,8 +315,7 @@ export class SvgLayer {
       nodes.back.group.remove();
       nodes.back = undefined;
     }
-    const rects = (list: readonly Rect[]) => list.map((rect) => rectMarkup(rect, 0, "")).join("");
-    const cut = rects(plotCuts(panel));
+    const cut = clipMarkup(plotCuts(panel));
     if (cut !== nodes.cut) {
       nodes.clip.innerHTML = cut;
       nodes.cut = cut;
@@ -318,7 +323,7 @@ export class SvgLayer {
     // With insets over it, what it does not cut to its plot keeps off them.
     if (panel.keep) {
       nodes.keep ??= { clip: this.#clipPath(`${nodes.clip.id}-keep`), cut: "" };
-      const keep = rects(panel.keep);
+      const keep = clipMarkup(panel.keep);
       if (keep !== nodes.keep.cut) {
         nodes.keep.clip.innerHTML = keep;
         nodes.keep.cut = keep;

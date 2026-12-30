@@ -9,7 +9,7 @@
 import type { Expression } from "../data/expression.ts";
 import { type SourceCondition, sourceOf } from "../data/lineage.ts";
 import type { Table } from "../data/table.ts";
-import type { Frame, Mark } from "../marks/mark.ts";
+import { type Frame, isPair, type Mark } from "../marks/mark.ts";
 import { rowField } from "../marks/row-bindings.ts";
 import type { BrushSelection, ChartSelection } from "../spec/state.ts";
 import { any, itemCondition, viewed, within } from "./item-conditions.ts";
@@ -129,11 +129,4 @@ function of(mark: Mark, source: unknown): Expression | undefined {
   const value = isPair(source) ? source.value : source;
   if (value === null) return ["in", field(split), null];
   return typeof value === "string" ? ["==", field(split), value] : undefined;
-}
-
-/** Local copy of marks/mark.ts's predicate: keep lazy modules independent of its runtime. */
-function isPair(source: unknown): source is { field: string; value: string | null } {
-  if (typeof source !== "object" || source === null || Array.isArray(source)) return false;
-  const { field, value } = source as { field?: unknown; value?: unknown };
-  return typeof field === "string" && (typeof value === "string" || value === null);
 }

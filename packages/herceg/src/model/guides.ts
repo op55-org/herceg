@@ -93,7 +93,6 @@ import type { clearDomain, DomainFit } from "./clearance.ts";
 import type { CompiledFeatures, DisplayCode, FeatureCompiler } from "./features.ts";
 import type { MarkSeries } from "./inspect.ts";
 import {
-  EDGE,
   entryOf,
   type LegendContent,
   type LegendFlow,
@@ -137,7 +136,6 @@ export const LEAST_PLOT = 48;
  * compilers use.
  */
 export const GUIDE_KIT = {
-  LEAST_PLOT,
   loaded: LOADED,
   textItemMarkup,
   translucent,
@@ -218,7 +216,6 @@ export const GUIDE_KIT = {
   seriesNames,
   usesY,
   isLayoutMark,
-  EDGE,
 };
 
 export type GuideKit = typeof GUIDE_KIT;

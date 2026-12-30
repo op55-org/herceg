@@ -259,6 +259,11 @@ const SIZING: readonly [keyof SvgSizing, RegExp, string][] = [
   ["strokeScaling", /^(scale|fixed)$/, '"scale" or "fixed"'],
 ];
 
+/** The markup inside a clip path that shows what `list` covers. */
+export function clipMarkup(list: readonly Rect[]): string {
+  return list.map((rect) => rectMarkup(rect, 0, "")).join("");
+}
+
 /** Throws for `SvgSizing` options that are not valid, named under `where` (such as "renderToSVG"). */
 export function checkSizing(options: SvgSizing, where: string): void {
   for (const [key, valid, expected] of SIZING) {
@@ -316,10 +321,10 @@ export function renderSvg(scene: Scene, options: SvgOptions = {}): string {
   let content = "<defs>";
   // A panel with insets over it draws only where they leave its plot
   // visible, and what it does not cut there keeps off them too.
-  const rects = (list: readonly Rect[]) => list.map((rect) => rectMarkup(rect, 0, "")).join("");
   scene.panels.forEach((panel, i) => {
-    content += `<clipPath id="${id}-clip-${i}">${rects(plotCuts(panel))}</clipPath>`;
-    if (panel.keep) content += `<clipPath id="${id}-keep-${i}">${rects(panel.keep)}</clipPath>`;
+    content += `<clipPath id="${id}-clip-${i}">${clipMarkup(plotCuts(panel))}</clipPath>`;
+    if (panel.keep)
+      content += `<clipPath id="${id}-keep-${i}">${clipMarkup(panel.keep)}</clipPath>`;
   });
   if (cutToChart(scene))
     content += `<clipPath id="${id}-clip-chart"><rect width="${width}" height="${height}"/></clipPath>`;
