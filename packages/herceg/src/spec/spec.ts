@@ -291,7 +291,8 @@ export interface ChartSpec extends StateSpec {
    * The zone of time axes and labels: "local", "UTC", or an IANA zone. Left
    * out, that of the times drawn: instants are on the reader's clock, times
    * without a zone (dates, text without an offset) as written, which UTC
-   * keeps. Where a chart draws both, all are in UTC, and it says so.
+   * keeps, and the starts of calendar buckets on their zone's. Where a
+   * chart draws several, all are in UTC, and it says so.
    * @default "local"
    */
   timeZone?: string;
@@ -724,7 +725,9 @@ export interface DerivedSpec {
 /**
  * One step of a derivation:
  * - `filter`: keeps rows where the expression is true.
- * - `calculate`: adds (or replaces) the field `as` with the expression's value.
+ * - `calculate`: adds (or replaces) the field `as` with the expression's
+ *   value: a category for text, a time for a calendar `bucket` or a time
+ *   field as it is, a number otherwise.
  * - `bin`: replaces a number or time field (or adds `as`) with the start of
  *   its bin (`bins`: about how many round bins, 10 by default, a width and
  *   where bins start, or edges), and with `end` adds the bin's end.

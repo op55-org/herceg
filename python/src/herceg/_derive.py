@@ -237,10 +237,11 @@ class Expr:
         return Expr(["missing", self._json])
 
     def bucket(self, unit: str, *, time_zone: str = "UTC", week_start: str = "mon") -> Expr:
-        """The key of the calendar bucket holding a time: the first instant at
+        """The start of the calendar bucket holding a time: the first instant at
         which the zone's clock reads the unit's first reading or later, as
-        grids group times; missing for a missing time.
-        ``hg.col("placed").bucket("month", time_zone="America/New_York")``."""
+        grids group times; missing for a missing time. Calculated, it makes a
+        time column, which charts without a ``time_zone`` write in its zone:
+        ``hg.derive(orders).calculate("month", hg.col("placed").bucket("month"))``."""
         problem = _bucket_problem(unit, time_zone, week_start)
         if problem:
             path, message = problem
@@ -582,9 +583,16 @@ def _fields_of(json: Any) -> set[str]:
 
 
 def _value_kind(json: Any, kinds: _Kinds) -> str:
-    """The kind of column an expression's values make: text makes categories, and
-    anything else numbers, as in the chart (a copy of a time column too)."""
-    return "category" if _type(json, kinds) == "string" else "number"
+    """The kind of column an expression's values make, as in the chart: text
+    makes categories, a calendar bucket or a copy of a time column times,
+    and anything else (arithmetic on times too) numbers."""
+    if _type(json, kinds) == "string":
+        return "category"
+    if isinstance(json, list):
+        op, read = json[:2]
+        if op == "bucket" or (op == "field" and kinds[read] == "time"):
+            return "time"
+    return "number"
 
 
 #: A bin definition as functions take it: a count, a step/start dict, or edges.

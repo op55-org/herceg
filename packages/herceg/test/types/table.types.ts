@@ -1,6 +1,8 @@
 // Compile-time tests: checked by `npm run typecheck`, never executed.
 import { expectTypeOf } from "vitest";
 import { time } from "../../src/data/column.ts";
+import { derive } from "../../src/data/derive.ts";
+import { col } from "../../src/data/expr.ts";
 import {
   type CategoryField,
   fromRows,
@@ -81,6 +83,14 @@ expectTypeOf<Typed>().toEqualTypeOf<{
 }>();
 // @ts-expect-error only the rows' fields have types
 fromRows([{ at: 1 }], { types: { other: "time" } });
+
+// A calendar bucket of a time is a time; arithmetic on one gives a number.
+const months = derive(t)
+  .calculate("month", col("when").bucket("month"))
+  .calculate("next", col("month").add(1))
+  .table();
+type Months = typeof months extends Table<infer S extends Schema> ? S : never;
+expectTypeOf<Pick<Months, "month" | "next">>().toEqualTypeOf<{ month: "time"; next: "number" }>();
 
 // Field names known only at runtime fall back to strings checked at runtime.
 declare const dynamic: Record<string, Float64Array>;

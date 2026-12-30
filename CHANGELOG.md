@@ -68,7 +68,8 @@ as a portable JSON spec. Custom drawing code stays in the application.
   [Times without a zone](docs/guide/data.md#times-with-and-without-a-zone)
   (dates, text without an offset, Python's naive datetimes) read as written
   everywhere, and instants on the reader's clock. Expressions can
-  [group times into calendar buckets](docs/guide/grids.md#remote-grids).
+  [group times into calendar buckets](docs/guide/data.md#derived-tables),
+  which are times themselves.
 - **Layout.** [Small multiples, subplots, insets, and alignment groups](docs/guide/layout.md),
   wrapped titles, and [named value axes](docs/guide/axes-and-legends.md#more-value-axes)
   (`yAxes`, Python `y_axes`) on either side, with their own formats,

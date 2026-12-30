@@ -3353,7 +3353,7 @@
         },
         "timeZone": {
           "title": "Time zone",
-          "description": "The zone of time axes and labels: \"local\", \"UTC\", or an IANA zone. Left out, that of the times drawn: instants are on the reader's clock, times without a zone (dates, text without an offset) as written, which UTC keeps. Where a chart draws both, all are in UTC, and it says so.",
+          "description": "The zone of time axes and labels: \"local\", \"UTC\", or an IANA zone. Left out, that of the times drawn: instants are on the reader's clock, times without a zone (dates, text without an offset) as written, which UTC keeps, and the starts of calendar buckets on their zone's. Where a chart draws several, all are in UTC, and it says so.",
           "type": "string",
           "default": "local"
         },
@@ -12203,7 +12203,7 @@
       ]
     },
     "TransformSpec": {
-      "description": "One step of a derivation:\n- `filter`: keeps rows where the expression is true.\n- `calculate`: adds (or replaces) the field `as` with the expression's value.\n- `bin`: replaces a number or time field (or adds `as`) with the start of its bin (`bins`: about how many round bins, 10 by default, a width and where bins start, or edges), and with `end` adds the bin's end.\n- `aggregate`: one row per group of `by` values (one row without), with the group's fields and each operation's result.\n- `rolling`: adds each operation over the trailing `size` rows (within each `by` group), in row order.\n- `sort`: orders rows by a field, stably.",
+      "description": "One step of a derivation:\n- `filter`: keeps rows where the expression is true.\n- `calculate`: adds (or replaces) the field `as` with the expression's value: a category for text, a time for a calendar `bucket` or a time field as it is, a number otherwise.\n- `bin`: replaces a number or time field (or adds `as`) with the start of its bin (`bins`: about how many round bins, 10 by default, a width and where bins start, or edges), and with `end` adds the bin's end.\n- `aggregate`: one row per group of `by` values (one row without), with the group's fields and each operation's result.\n- `rolling`: adds each operation over the trailing `size` rows (within each `by` group), in row order.\n- `sort`: orders rows by a field, stably.",
       "type": "object",
       "properties": {
         "filter": { "title": "Filter", "$ref": "#/$defs/Expression" },

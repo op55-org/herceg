@@ -1531,10 +1531,11 @@ describe("the clock of times", () => {
     const ops = { from: min("day"), to: last("day"), n: count() } as const;
     const t = derive(source)
       .bin("day", { bins: { step: 86_400_000 * 7 }, as: "week", end: "until" })
+      .calculate("same", col("day"))
       .calculate("next", col("day").add(86_400_000))
       .table();
     const clocks = (of: Table) => Object.fromEntries(of.fields().map((f) => [f, of.clock(f)]));
-    const each = { day: "UTC", site: undefined, week: "UTC", until: "UTC" };
+    const each = { day: "UTC", site: undefined, week: "UTC", until: "UTC", same: "UTC" };
     expect(clocks(t as never)).toEqual({ ...each, next: undefined });
     expect(t.kind("next")).toBe("number");
     const sums = { from: "UTC", to: "UTC", n: undefined };

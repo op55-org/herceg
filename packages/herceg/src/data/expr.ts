@@ -7,10 +7,11 @@ import type { CalendarUnit, Weekday } from "./calendar-buckets.ts";
 import type { Expression, Operator } from "./expression.ts";
 
 /**
- * What an expression gives, for type checking: a number, text, or truth
- * value; "value" for a field read as it is (its own kind).
+ * What an expression gives, for type checking: a number, text, a truth
+ * value, or a time (a calendar bucket's start); "value" for a field read as
+ * it is (its own kind).
  */
-export type ExprKind = "number" | "string" | "boolean" | "value";
+export type ExprKind = "number" | "string" | "boolean" | "time" | "value";
 
 /** The kind of an operand: a literal's own, an expression's, or "missing" for null. */
 export type KindOf<T> =
@@ -24,9 +25,16 @@ export type KindOf<T> =
           ? "number"
           : "missing";
 
+/** The kind of a branch of `when`, which reads times as their numbers. */
+type BranchOf<T> = KindOf<T> extends "time" ? "number" : KindOf<T>;
+
 /** The kind of `when`: its branches' (a null branch takes the other's; both null, a number). */
 export type Branches<T, O> = Exclude<
-  KindOf<T> extends "missing" ? (KindOf<O> extends "missing" ? "number" : KindOf<O>) : KindOf<T>,
+  BranchOf<T> extends "missing"
+    ? BranchOf<O> extends "missing"
+      ? "number"
+      : BranchOf<O>
+    : BranchOf<T>,
   "missing"
 >;
 
@@ -142,18 +150,21 @@ export class Expr<K extends ExprKind = ExprKind> {
     return this.#apply("missing");
   }
   /**
-   * The key of the calendar bucket holding a time: the first instant at
+   * The start of the calendar bucket holding a time: the first instant at
    * which the zone's clock reads the `unit`'s first reading or later, as
-   * grids group times. Missing for a missing time.
+   * grids group times. Missing for a missing time. As a calculation it
+   * makes a time field, which charts and grids without a `timeZone` write
+   * in its zone ("UTC" by default).
    *
    * ```ts
+   * derive(orders).calculate("month", col("placed").bucket("month"))
    * col("placed").bucket("month", { timeZone: "America/New_York" })
    * ```
    */
   bucket(
     unit: CalendarUnit,
     options: { timeZone?: string; weekStart?: Weekday } = {},
-  ): Expr<"number"> {
+  ): Expr<"time"> {
     return this.#apply("bucket", unit, options.timeZone ?? "UTC", options.weekStart ?? "mon");
   }
 }

@@ -63,7 +63,6 @@ def test_buckets_name_a_calendar_unit_on_a_zone_clock(monkeypatch):
         hg.col("placed").bucket("week", week_start="monday")
     orders = {"placed": np.array(["2025-01-05", "2025-02-07"], dtype="datetime64[ms]")}
     derived = hg.derive(orders).calculate("month", hg.col("placed").bucket("month"))
-    assert derived.columns["month"] == "number"
     assert derived.steps[-1] == {"calculate": month.to_json()[:3] + ["UTC", "mon"], "as": "month"}
     # Without a time zone database, names are left to the browser, but not "local".
     with monkeypatch.context() as patched:
@@ -241,17 +240,24 @@ def test_live_charts_append_to_sources_counted_through_one_column():
     assert np.frombuffer(buffers[0]).tolist() == [1.0, 2.0, 3.0, 4.0, 5.0]
 
 
-def test_calculated_time_copies_are_numbers_as_in_the_chart():
+def test_calculated_times_are_buckets_and_copies_as_in_the_chart():
     days = np.array(["2026-01-01", "2026-01-02", "2026-01-03"], dtype="datetime64[ms]")
-    copied = hg.derive({"t": days, "y": [1.0, 2.0, 3.0]}).calculate("copy", hg.col("t"))
-    assert copied.columns == {"t": "time", "y": "number", "copy": "number"}
+    made = (
+        hg.derive({"t": days, "y": [1.0, 2.0, 3.0]})
+        .calculate("copy", hg.col("t"))
+        .calculate("day", hg.col("t").bucket("day"))
+        .calculate("next", hg.col("t") + 86_400_000)
+    )
+    assert made.columns == {"t": "time", "y": "number", "copy": "time", "day": "time"} | {
+        "next": "number"
+    }
 
     def axis(x: str) -> str:
-        return hg.Chart(copied, width=400, height=200).line(x=x, y="y").to_svg()
+        return hg.Chart(made, width=400, height=200).line(x=x, y="y").to_svg()
 
-    # The chart formats the time column's ticks as dates, and the copy's as numbers.
-    assert "Jan 2" in axis("t")
-    assert "Jan 2" not in axis("copy")
+    # The chart formats times' ticks as dates, and arithmetic on them as numbers.
+    assert all("Jan 2" in axis(x) for x in ("t", "copy", "day"))
+    assert "Jan 2" not in axis("next")
 
 
 def test_membership_needs_literal_candidates():

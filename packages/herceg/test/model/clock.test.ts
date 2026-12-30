@@ -2,7 +2,10 @@
 // runtime west of UTC, where a date read as an instant falls on the day before.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { sum } from "../../src/data/aggregations.ts";
 import { type TimeInput, time } from "../../src/data/column.ts";
+import { derive } from "../../src/data/derive.ts";
+import { col } from "../../src/data/expr.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
 import { grid } from "../../src/layout.ts";
@@ -186,5 +189,18 @@ describe("a chart without a timeZone", () => {
     model.scene(estimateText);
     live.append({ at: ["2026-01-01", "2026-01-02", "2026-01-03"], v: [1, 2, 3] });
     expect(firstOf(model)).toBe("Jan 1, 2026, 00:00");
+  });
+
+  it("draws calendar buckets as times, on their zone's clock", () => {
+    const hours = Array.from({ length: 180 }, (_, i) => Date.UTC(2026, 0, 1, 12) + i * 86_400_000);
+    const source = table({ at: time(hours), v: hours.map(() => 1) });
+    for (const timeZone of ["UTC", "Asia/Tokyo"]) {
+      const months = derive(source)
+        .calculate("month", col("at").bucket("month", { timeZone }))
+        .aggregate({ by: ["month"], ops: { total: sum("v") } })
+        .table();
+      const model = modelOf({ marks: [line(months, { x: "month", y: "total" })] });
+      expect(firstOf(model)).toBe("Jan 2026");
+    }
   });
 });

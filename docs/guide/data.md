@@ -204,7 +204,7 @@ as its first value is:
   without a zone, `"local"` for instants.
 - **What is made from a field keeps its kind**: views, group keys, bins,
   and the times `min`, `max`, `first`, `last`, `mean`, `median`, `q1`, and
-  `q3` give.
+  `q3` give. Calendar buckets are on the clock of the zone they are made in.
 - **Constants follow the chart's clock** and never decide it. The places
   of rules, regions, and text, the ends of a `domain`, and tick `values`
   take text too, on a time axis, beside numbers or alone: without an
@@ -566,12 +566,16 @@ hg.derive(prices).rolling(20, ma=("close", "mean"))
   (`[">", ["field", "temp"], 30]`), so specs carry them and Python builds
   them with operators (`&`, `|`, `~`, `is_in`, `is_missing`). Missing
   values compare false except as unequal. Calculated fields are categories
-  when they give text, numbers otherwise.
+  when they give text, times when they give a calendar bucket or another
+  time field as it is, and numbers otherwise, arithmetic on times too.
 - **Calendar buckets**: `col("placed").bucket("month", { timeZone,
   weekStart })` (Python `.bucket("month", time_zone=, week_start=)`) is
   the start of the bucket holding each time on the zone's clock (`"UTC"`
   and `"mon"` unless given), as remote grids group times; it is missing
-  for a missing time.
+  for a missing time. Calculated, it is a time field, so totals by month
+  draw on a time axis with the months' names, on the zone's clock where
+  the chart gives no `timeZone`:
+  `derive(orders).calculate("month", col("placed").bucket("month"))`.
 - **Bins** take what histograms take (`BinSpec`): about a count of round
   bins (10 by default), `{ step, start }`, or edges. `bin` replaces the
   field (or adds `as`) with each value's bin start and, with `end`, adds

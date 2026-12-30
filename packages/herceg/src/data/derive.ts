@@ -267,7 +267,21 @@ function calculate(
   }
   const values = new Float64Array(n);
   for (let i = 0; i < n; i++) values[i] = Number(value.at(i));
-  return rows.with(as, { kind: "number", values, owned: true });
+  const time = timeOf(expression, rows);
+  return rows.with(as, {
+    kind: time ? "time" : "number",
+    values,
+    owned: true,
+    clock: time?.clock,
+  });
+}
+
+/** Of a calculation giving a time: its clock, a bucket's zone or its field's. Undefined for others: arithmetic on times gives numbers. */
+function timeOf(e: Expression, rows: Rows): { clock: Clock | undefined } | undefined {
+  if (!Array.isArray(e)) return undefined;
+  const [op, field, , zone] = e as readonly [string, ...string[]];
+  if (op === "bucket") return { clock: zone };
+  return op === "field" && rows.kind(field!) === "time" ? { clock: rows.clock(field!) } : undefined;
 }
 
 /** The default number of bins when `bins` gives neither a width nor edges. */
@@ -1580,8 +1594,14 @@ function batchOf(rows: Rows): Record<string, ColumnInput> {
   return batch;
 }
 
-/** The kind of a calculated field: text makes categories; numbers and truth values numbers. */
-type CalculatedKind<K> = K extends "string" ? "category" : K extends "value" ? FieldKind : "number";
+/** The kind of a calculated field: text makes categories, calendar buckets times; numbers and truth values numbers. */
+type CalculatedKind<K> = K extends "string"
+  ? "category"
+  : K extends "time"
+    ? "time"
+    : K extends "value"
+      ? FieldKind
+      : "number";
 
 /** Operations that give a value of their field, so a time stays a time. */
 type KeepsKind = "mean" | "median" | "min" | "max" | "q1" | "q3" | "first" | "last";
@@ -1631,7 +1651,7 @@ export class Derivation<S extends Schema> {
     return this.#then({ filter: expressionOf(condition) });
   }
 
-  /** Adds or replaces the field `as` with the value of `value`, a number unless it gives text. */
+  /** Adds or replaces the field `as` with the value of `value`: a number, unless it gives text or a calendar bucket's time. */
   calculate<A extends string, V extends Expr | number | string | boolean>(
     as: A,
     value: V,
