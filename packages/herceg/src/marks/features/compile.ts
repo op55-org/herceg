@@ -1399,7 +1399,7 @@ function lineFeatures(
                 path,
               };
               // Translucent outermost, so a look's opacity replaces the run's (see `opaque`).
-              return styles.translucent(holed(piece, holes), opacity);
+              return kit.translucent(holed(piece, holes), opacity);
             });
             if (dots) out.push(...dots.byRun(series, kept, keptRows, count, (i) => markerRuns[i]!));
             count = 0;
@@ -1410,7 +1410,7 @@ function lineFeatures(
             line.dash = kit.dashPattern(paint.dash ?? spec.dash, line.strokeWidth);
           }
           const out: Geometry[] = [
-            styles.translucent(line, paint.opacity * (paint.strokeOpacity ?? 1)),
+            kit.translucent(line, paint.opacity * (paint.strokeOpacity ?? 1)),
           ];
           if (dots) out.push(...dots.whole(series, kept, keptRows, count));
           count = 0;
@@ -1876,10 +1876,7 @@ function areaFeatures(
             if (paint.stroke !== undefined) area.stroke = paint.stroke;
             if (paint.strokeWidth !== undefined) area.strokeWidth = paint.strokeWidth;
             if (paint.fillOpacity !== undefined) area.fillOpacity = paint.fillOpacity;
-            // Opacity is the fill's and the outline's: canvases draw areas at their own alphas.
-            area.fillOpacity *= paint.opacity;
-            if (paint.opacity !== 1 || paint.strokeOpacity !== undefined)
-              area.strokeOpacity = (paint.strokeOpacity ?? 1) * paint.opacity;
+            kit.fadeArea(area, paint.opacity, paint.strokeOpacity);
           }
           if (dots) {
             const { coords, rows, positions, count } = edgeMarkers(

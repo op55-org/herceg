@@ -2,6 +2,7 @@ import type { NumericArray } from "../data/column.ts";
 import type { RowView } from "../data/row-view.ts";
 import type { CategoryField, NumericField, PositionField, Schema, Table } from "../data/table.ts";
 import { areaDrawing } from "../draw/area.ts";
+import { fadeArea } from "../draw/translucent.ts";
 import type { Breaks } from "../lod/m4.ts";
 import type { Polyline } from "../lod/polyline.ts";
 import { asksFeatures, type MarkFeatures } from "../model/features.ts";
@@ -363,16 +364,7 @@ export function areaFormError(spec: {
 }
 
 /** Options only the feature compiler draws (see model/features.ts). */
-const FEATURES = [
-  "opacity",
-  "strokeOpacity",
-  "encode",
-  "style",
-  "markers",
-  "continuity",
-  "where",
-  "labels",
-] as const;
+const FEATURES = ["encode", "style", "markers", "continuity", "where", "labels"] as const;
 
 export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSpec>> {
   readonly pointText?: (s: Series, row: number, format: AxisFormat) => string;
@@ -1118,7 +1110,7 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
       return drawn.flatMap((s, i) => {
         s.features?.curved?.(s, view, rowsOf[i]!);
         const area = { ...this.#area(s, edgesOf[i]!, style, frame), curve, stacked };
-        return dressed(area, visible[i]!, frame);
+        return this.#dressed(area, visible[i]!, frame);
       });
     }
     const curve = spec.curve === "monotone" && layered ? "linear" : spec.curve;
@@ -1158,7 +1150,7 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
             ),
             lower: null,
           };
-      out.push(...dressed(this.#area(s, traced, style, frame), visible[i]!, frame));
+      out.push(...this.#dressed(this.#area(s, traced, style, frame), visible[i]!, frame));
     }
     return out;
   }
@@ -1226,12 +1218,14 @@ export class AreaMark extends TracedMark<AreaSpec> implements Mark<Frozen<AreaSp
       strokeWidth,
     };
   }
-}
 
-/** What to draw of a series' area: as the feature compiler restyles it, if it does. */
-function dressed(area: AreaGeometry, s: Series, frame: Frame): Geometry[] {
-  const own = s.features?.geometry;
-  return own ? own(area, s, frame) : [area];
+  /** What to draw of a series' area: as the feature compiler restyles it, if it does, else at the mark's opacities. */
+  #dressed(area: AreaGeometry, s: Series, frame: Frame): Geometry[] {
+    const own = s.features?.geometry;
+    if (own) return own(area, s, frame);
+    fadeArea(area, this.spec.opacity, this.spec.strokeOpacity);
+    return [area];
+  }
 }
 
 /**

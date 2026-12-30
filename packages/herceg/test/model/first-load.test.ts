@@ -1,10 +1,12 @@
 // Common options draw with the chart's first code (docs/architecture.md):
 // nothing loads, and the scene, tooltips, and description are those of the
 // compilers, which `whole` brings in through an option saying nothing more.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { category, time } from "../../src/data/column.ts";
 import { table } from "../../src/data/table.ts";
 import { estimateText } from "../../src/layout/text.ts";
+import { area } from "../../src/marks/area.ts";
+import { line } from "../../src/marks/line.ts";
 import { point } from "../../src/marks/point.ts";
 import { describeChart } from "../../src/model/describe.ts";
 import { type ChartConfig, ChartModel } from "../../src/model/model.ts";
@@ -33,8 +35,29 @@ function drawn(config: ChartConfig, compilers: ConstructorParameters<typeof Char
   return { lacks, shown: { svg, tips, about: describeChart(model) } };
 }
 
+afterEach(() => vi.unstubAllGlobals());
+
+/** A page whose browser reads `color` alone as a color. */
+const pageReading = (color: string) =>
+  vi.stubGlobal("CSS", { supports: (_: string, value: string) => value === color });
+
 describe("a chart's first code", () => {
   it.each<[string, ChartConfig["marks"], ChartConfig["marks"]]>([
+    [
+      "a line at an opacity",
+      [line(sales, { x, y, opacity: 0.4, strokeOpacity: 0.5 })],
+      [line(sales, { x, y, opacity: 0.4, strokeOpacity: 0.5, style: {} })],
+    ],
+    [
+      "an area at an opacity",
+      [area(sales, { x, y, opacity: 0.4, stroke: "#333", strokeOpacity: 0.5 })],
+      [area(sales, { x, y, opacity: 0.4, stroke: "#333", strokeOpacity: 0.5, style: {} })],
+    ],
+    [
+      "stacked areas at an opacity",
+      [area(sales, { x, y: "cost", color: "region", stack: true, opacity: 0.4 })],
+      [area(sales, { x, y: "cost", color: "region", stack: true, opacity: 0.4, style: {} })],
+    ],
     [
       "points colored by a category",
       [point(sales, { x, y, color: "region", size: "cost" })],
@@ -46,4 +69,16 @@ describe("a chart's first code", () => {
     expect(drawn({ marks: whole }).lacks[1]).toBe(true);
     expect(first.shown).toEqual(drawn({ marks: whole }, staticCompilers()).shown);
   });
+
+  it.each(["#oops", "rgbbad"])(
+    "loads what refuses %s, which the browser reads as no color",
+    (color) => {
+      pageReading("tomato");
+      for (const mark of [line, area])
+        expect(
+          drawn({ marks: [mark(sales, { x, y, opacity: 0.5, color: color as "tomato" })] })
+            .lacks[1],
+        ).toBe(true);
+    },
+  );
 });

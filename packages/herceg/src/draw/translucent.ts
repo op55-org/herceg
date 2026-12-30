@@ -1,7 +1,8 @@
-// Drawings of a geometry at an opacity of its own: a series' style's, which
-// a selection's look replaces with its own (see `opaque`).
+// Lines and areas at an opacity of their own: their mark's or a series'
+// style's. A line's is in its drawing, which a selection's look replaces
+// with its own (see `opaque`).
 
-import type { Drawing, Geometry } from "../../scene/scene.ts";
+import type { AreaGeometry, Drawing, Geometry } from "../scene/scene.ts";
 
 const translucents = new WeakMap<Drawing<Geometry>, Map<number, Drawing<Geometry>>>();
 /**
@@ -18,8 +19,20 @@ export function opaque(draw: Drawing<Geometry>): Drawing<Geometry> {
   return bases.get(draw) ?? draw;
 }
 
+/** `geometry` drawn at `opacity`, through a drawing made once per opacity. */
+export function translucent<G extends Geometry>(geometry: G, opacity: number): G {
+  return opacity === 1 ? geometry : { ...geometry, draw: drawnAt(geometry.draw, opacity) };
+}
+
+/** Draws `area`'s fill and outline at `opacity`, its outline at `strokeOpacity` too: canvases draw areas at their own alphas. */
+export function fadeArea(area: AreaGeometry, opacity = 1, strokeOpacity?: number): void {
+  area.fillOpacity *= opacity;
+  if (opacity !== 1 || strokeOpacity !== undefined)
+    area.strokeOpacity = (strokeOpacity ?? 1) * opacity;
+}
+
 /** A drawing of the same geometry at `opacity`, the same while it is among the last opacities asked for. */
-export function translucent(draw: Drawing<Geometry>, opacity: number): Drawing<Geometry> {
+function drawnAt(draw: Drawing<Geometry>, opacity: number): Drawing<Geometry> {
   let byOpacity = translucents.get(draw);
   if (!byOpacity) {
     byOpacity = new Map();

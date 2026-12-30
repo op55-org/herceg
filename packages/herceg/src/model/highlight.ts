@@ -25,9 +25,9 @@
 // the data, so charts showing one selection share them.
 
 import type { Table } from "../data/table.ts";
+import { opaque } from "../draw/translucent.ts";
 import type { unmappable } from "../lod/m4.ts";
 import { copiedFrom, drawingRows, tracing } from "../marks/drawn.ts";
-import { opaque } from "../marks/features/translucent.ts";
 import type { Frame, Mark, MarkKey, RowParts, SelectionDrawing } from "../marks/mark.ts";
 import type { PointMark } from "../marks/point.ts";
 import type { placeAt, rowOf, Series } from "../marks/series.ts";

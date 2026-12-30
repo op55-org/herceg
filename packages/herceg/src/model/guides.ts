@@ -9,6 +9,7 @@ import { origins } from "../data/origin.ts";
 import { utcDate } from "../data/utc-date.ts";
 import { markupOf, n } from "../draw/markup.ts";
 import { textItemMarkup } from "../draw/text.ts";
+import { fadeArea, translucent } from "../draw/translucent.ts";
 import { fieldAxes, fieldsIn, fills } from "../fields/axes.ts";
 import type { ChartFields } from "../fields/chart.ts";
 import { fieldWriters, formatKey, shownFields } from "../fields/plain.ts";
@@ -138,6 +139,8 @@ export const GUIDE_KIT = {
   LEAST_PLOT,
   loaded: LOADED,
   textItemMarkup,
+  translucent,
+  fadeArea,
   surface,
   textPaint,
   formatNumber,

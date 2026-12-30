@@ -589,10 +589,19 @@ export function asksFeatures(
     ) ||
     (color !== undefined &&
       (color !== series
-        ? !!table?.has(color) || !(/^(#|rgb|hsl|var\()/.test(color) || cssColor(color))
+        ? !!table?.has(color) || !readsColor(color)
         : // A series field named as a color is (the compiler refuses the name).
           cssColor(color)))
   );
+}
+
+/**
+ * Whether marks draw `value` as a color themselves: what the page's browser
+ * reads, or in static output, CSS syntax by its look. Other text the feature
+ * compiler tells from mistakes.
+ */
+export function readsColor(value: string): boolean {
+  return globalThis.CSS?.supports("color", value) ?? /^(#|rgb|hsl|var\()/.test(value);
 }
 
 /** Whether the page's browser reads `value` as a color ("tomato"); false in static output. */

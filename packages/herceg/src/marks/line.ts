@@ -1,6 +1,7 @@
 import type { RowView } from "../data/row-view.ts";
 import type { CategoryField, NumericField, PositionField, Schema, Table } from "../data/table.ts";
 import { lineDrawing } from "../draw/line.ts";
+import { translucent } from "../draw/translucent.ts";
 import type { Breaks } from "../lod/m4.ts";
 import type { Polyline } from "../lod/polyline.ts";
 import { asksFeatures } from "../model/features.ts";
@@ -177,16 +178,7 @@ export type LineOptions<S extends Schema> = LineStyle<S> &
   );
 
 /** Options only the feature compiler draws (see model/features.ts). */
-const FEATURES = [
-  "opacity",
-  "strokeOpacity",
-  "encode",
-  "style",
-  "markers",
-  "continuity",
-  "where",
-  "labels",
-] as const;
+const FEATURES = ["encode", "style", "markers", "continuity", "where", "labels"] as const;
 
 export class LineMark extends TracedMark<LineSpec> implements Mark<Frozen<LineSpec>> {
   readonly featured: boolean;
@@ -294,6 +286,7 @@ export class LineMark extends TracedMark<LineSpec> implements Mark<Frozen<LineSp
     this.#indexes.drew(frame.owner, frame.scene, this.table);
     const strokeWidth = spec.strokeWidth ?? frame.theme.style.line.strokeWidth;
     const dash = dashPattern(spec.dash, strokeWidth);
+    const opacity = (spec.opacity ?? 1) * (spec.strokeOpacity ?? 1);
     for (const s of series) {
       if (frame.hidden.has(s.key)) continue;
       const line: LineGeometry = {
@@ -306,7 +299,7 @@ export class LineMark extends TracedMark<LineSpec> implements Mark<Frozen<LineSp
         path: this.#trace(s, frame),
       };
       // The feature compiler restyles a series' line and adds its markers.
-      out.push(...(s.features?.geometry?.(line, s, frame) ?? [line]));
+      out.push(...(s.features?.geometry?.(line, s, frame) ?? [translucent(line, opacity)]));
     }
     return out;
   }

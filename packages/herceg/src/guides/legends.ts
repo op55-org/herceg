@@ -1542,9 +1542,10 @@ function sampleOf(
     dash?: Dash;
     fillOpacity?: number;
     opacity?: number;
+    strokeOpacity?: number;
     stack?: unknown;
     y1?: unknown;
-    y2?: unknown;
+    x1?: unknown;
   };
   if (entry.glyph) return glyphSample(entry.glyph, SWATCH, entry.color, entry.stroke);
   switch (mark.type) {
@@ -1554,6 +1555,7 @@ function sampleOf(
         stroke: entry.color,
         strokeWidth: mark.strokeWidth ?? theme.style.line.strokeWidth,
         ...(mark.dash !== undefined && { dash: mark.dash }),
+        opacity: (mark.opacity ?? 1) * (mark.strokeOpacity ?? 1),
       });
     // Annotations as they draw by default: a dashed muted rule, a faint region.
     case "rule":
@@ -1571,8 +1573,9 @@ function sampleOf(
       });
     case "area": {
       // As areas fill: stacks nearly opaque, bands and areas lighter.
-      const banded = mark.y1 !== undefined || mark.y2 !== undefined;
-      const opacity = mark.fillOpacity ?? (mark.stack ? 0.85 : banded ? 0.2 : 0.25);
+      const banded = mark.y1 !== undefined || mark.x1 !== undefined;
+      const opacity =
+        (mark.fillOpacity ?? (mark.stack ? 0.85 : banded ? 0.2 : 0.25)) * (mark.opacity ?? 1);
       return swatchItems(kit, { type: "rect", fill: entry.color, opacity });
     }
     default:

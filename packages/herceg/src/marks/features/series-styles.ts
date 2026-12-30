@@ -19,7 +19,6 @@ import {
   type ScaleOf,
 } from "../../encoding/channels.ts";
 import type { FeatureKit } from "../../model/features.ts";
-import type { Geometry } from "../../scene/scene.ts";
 import type {
   ChannelsSpec,
   EncodingsSpec,
@@ -35,7 +34,6 @@ import { colorShortForm, displayFields, outputCheck, readsSeries, seriesTail } f
 import type { Where } from "./compile.ts";
 import { categoryKey, keyedFields } from "./row-styles.ts";
 import { firstAfter, type Look, type RunPart, type Runs, StyleRuns, subset } from "./runs.ts";
-import { translucent } from "./translucent.ts";
 
 /** The paint a series takes from the features, over its mark's flat paint. */
 export interface SeriesPaint {
@@ -701,12 +699,6 @@ export class SeriesStyles {
       strokeWidth: style?.strokeWidth ?? look.strokeWidth ?? own?.strokeWidth,
       opacity: style?.opacity ?? look.opacity ?? own?.opacity,
     };
-  }
-
-  /** `draw` at `opacity`, as `faded` draws highlights: made once per drawing and opacity. */
-  translucent<G extends Geometry>(geometry: G, opacity: number): G {
-    if (opacity === 1) return geometry;
-    return { ...geometry, draw: translucent(geometry.draw, opacity) };
   }
 }
 
