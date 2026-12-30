@@ -197,7 +197,7 @@ describe("<Chart>", () => {
 
   it("reports what a mark's attributes hold that the chart does not take, named as written", async () => {
     const errors: string[] = [];
-    const names = [{ field: "a", value: 1, name: "A", nmae: "B" }];
+    const names = [{ field: "a", value: "x", name: "A", nmae: "B" }];
     mount(
       `<Chart @error="heard"><Line :data="metrics" x="t" y="a" :pair-names="names" /></Chart>`,
       () => ({ metrics, names, heard: (error: Error) => errors.push(error.message) }),

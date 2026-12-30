@@ -27,7 +27,7 @@ import { ChartError } from "../spec/errors.ts";
 import type { BinMeasure, Clip, ColorType, Frozen, HexbinSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import type { PaintReader, Theme } from "../theme.ts";
-import { dropEmpty, settleRamp, tableMark } from "./build.ts";
+import { settleRamp, tableMark } from "./build.ts";
 import { CountedCellsMark, type Place } from "./counted-cells.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
 import { fieldName } from "./field-text.ts";
@@ -963,15 +963,9 @@ function joined(a: Bounds | undefined, b: Bounds): Bounds {
   };
 }
 
-const dropUnset = /* @__PURE__ */ dropEmpty("extent", "aggregate");
-
-/**
- * Leaves out what is given as null, and copies the bins and the extent,
- * whose ranges are read by name, wherever its object has them.
- */
+/** Copies the bins and the extent, whose ranges are read by name, wherever its object has them. */
 function settle(spec: HexbinSpec): void {
   settleRamp(spec);
-  dropUnset(spec);
   const { bins, extent } = spec;
   if (bins !== undefined && typeof bins !== "number") spec.bins = { ...bins };
   if (!extent) return;

@@ -361,7 +361,8 @@ function fieldOf(
 
 /** The fields an item reference names its items' names by, in order. */
 export function itemFields(item: Frozen<ItemRef>): string[] {
-  return item.item.flatMap((name) => (typeof name === "object" ? [name.field] : []));
+  // None of what is no list, which the full check of options refuses.
+  return item.item?.flatMap?.((name) => (typeof name === "object" ? [name.field] : [])) ?? [];
 }
 
 /**
@@ -377,7 +378,7 @@ export function readsTable(
   return (
     (encode !== undefined && Object.keys(encode).length > 0) ||
     own?.field !== undefined ||
-    !!own?.content?.some((part) => typeof part === "object" && part.field !== undefined) ||
+    !!own?.content?.some?.((part) => typeof part === "object" && part.field !== undefined) ||
     positions.some((p) => fieldOf(p) !== undefined)
   );
 }

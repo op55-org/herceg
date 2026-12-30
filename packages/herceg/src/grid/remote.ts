@@ -23,6 +23,8 @@ import { type GroupKey, groupId, type NamedAggregate } from "../data/groups.ts";
 import type { SortKey } from "../data/order.ts";
 import type { PositionField, Schema } from "../data/table.ts";
 import { missingValue } from "../fields/values.ts";
+import { REMOTE_MODEL_NAMES } from "../options/grid-names.ts";
+import { refuseUnknown } from "../options/refuse.ts";
 import {
   type Column,
   type GridCellRead,
@@ -1821,6 +1823,7 @@ export class RemoteGridModel<S extends Schema = Schema> extends RemoteModel<S> {
 export function createRemoteGridModel<S extends Schema>(
   options: RemoteGridModelOptions<S>,
 ): RemoteGridModel<S> {
+  refuseUnknown("remote grid", options, REMOTE_MODEL_NAMES);
   return new RemoteGridModel(options);
 }
 

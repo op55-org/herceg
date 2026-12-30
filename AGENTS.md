@@ -69,7 +69,7 @@ npm run test:contracts   # tests of the contract tooling and of the spec schema'
 npm run contracts        # check test/contracts/ against the code and the last runs of every suite (-- --suite NAME, --declarations, --browsers chromium)
 npm run contracts:docs   # write docs/capabilities.md and .json, and packages/herceg/capabilities.json, from a complete passing check (-- --check: fail if stale)
 npm run spec:schema      # write packages/herceg/spec.schema.json from the spec's types (-- --check: fail if stale)
-npm run option-keys      # write packages/herceg/src/options/keys.ts, the options each function takes, from their types (-- --check: fail if stale)
+npm run option-keys      # write packages/herceg/src/options/keys.ts, names.ts, and grid-names.ts, the options each function takes, from their types (-- --check: fail if stale)
 npm run gallery          # build:python, then write docs/gallery/ and README.md's image strip from the gallery's examples (-- --check: fail if stale)
 npm run lint:python      # ruff check, format check, and mypy type check of the Python package
 npm run version:set -- X.Y.Z # set one version on every published package (see Releasing)

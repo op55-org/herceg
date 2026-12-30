@@ -475,7 +475,7 @@ describe("point color as a CSS color", () => {
       page.CSS = css;
     }
     expect(() =>
-      point(cities, { x: "x", y: "y", color: "#ff00ff", colors: "viridis" as never }),
+      point(cities, { x: "x", y: "y", color: "#ff00ff", colors: ["#000", "#fff"] }),
     ).toThrow(
       expect.objectContaining({
         code: "invalid-option",

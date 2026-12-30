@@ -11,7 +11,17 @@ from typing import Any, Literal, TypedDict, TypeVar, get_args
 
 from ._data import listlike
 from ._derive import Expr, _fields_of, _Kinds, _type
-from ._errors import ChartError, Role, finite, hinted, is_finite, is_number, listed, shown
+from ._errors import (
+    ChartError,
+    Role,
+    finite,
+    hinted,
+    is_finite,
+    is_number,
+    listed,
+    shown,
+    unknown_key,
+)
 from ._events import _UNSET, SeriesPair, _encode_part, _milliseconds, pair_problem
 from ._style import set_only
 
@@ -757,9 +767,7 @@ class ViewLimits:
             known = [f.name for f in fields(Edge)]
             unknown = [key for key in edge if key not in known]
             if unknown:
-                raise role.field("edge").error(
-                    f"unknown key {shown(unknown[0])}; name one of {listed(known)}"
-                )
+                raise role.field("edge").error(unknown_key(unknown[0], known))
             edge = Edge(**edge)
         if edge is True:
             spec["edge"] = True

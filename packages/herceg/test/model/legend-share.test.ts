@@ -229,7 +229,7 @@ describe("a legend's largest share", () => {
       expect(() => scene({ marks, legend: options })).toThrow(
         "chart legend.maxShare: expected a finite number greater than 0 and at most 1; give a share such as 1 / 3",
       );
-      expect(() => scene({ marks, guides: [legend({ ...options, show: false })] })).toThrow(
+      expect(() => scene({ marks, guides: [{ type: "legend", ...options, show: false }] })).toThrow(
         "chart guides[0].maxShare:",
       );
       for (const extra of [{ legend: options }, { guides: [{ type: "legend", ...options }] }])

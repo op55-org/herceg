@@ -5,7 +5,7 @@
 
 import type { RowView } from "../data/row-view.ts";
 import type { Schema, Table } from "../data/table.ts";
-import { made, type Names, refuseUnknown } from "../options/refuse.ts";
+import { listed, made, type Names, refuseUnknown } from "../options/refuse.ts";
 import type { Frozen } from "../spec/spec.ts";
 import type { MarkIdentity, TableMark } from "./mark.ts";
 import { isRowView } from "./rows.ts";
@@ -26,22 +26,8 @@ export function definedFields<T extends object, K extends keyof T>(
   return out;
 }
 
-/**
- * What leaves out of a spec those of `names` given as null (or as another
- * empty value), as if they were not given.
- */
-export const dropEmpty =
-  (...names: readonly string[]) =>
-  (spec: object): void => {
-    for (const name of names)
-      if (!(spec as Record<string, unknown>)[name]) Reflect.deleteProperty(spec, name);
-  };
-
-const dropRamp = /* @__PURE__ */ dropEmpty("colors", "colorDomain", "radiusRange");
-
-/** As `dropEmpty` of a ramp's options, its domain copied as a plain array. */
+/** Copies a ramp's domain as a plain array. */
 export function settleRamp(spec: { colorDomain?: readonly number[] }): void {
-  dropRamp(spec);
   if (spec.colorDomain) spec.colorDomain = [...spec.colorDomain];
 }
 
@@ -50,7 +36,6 @@ export function settlePairs(spec: {
   colorDomain?: readonly number[];
   radiusRange?: readonly number[];
 }): void {
-  dropRamp(spec);
   for (const name of ["colorDomain", "radiusRange"] as const) {
     const pair = spec[name];
     if (pair) spec[name] = [pair[0]!, pair[1]!];
@@ -72,12 +57,11 @@ export function specOf<Spec extends { type: string }>(
 ): Spec {
   refuseUnknown(type, options, names);
   const given = options as Record<string, unknown>;
-  const read = names[0].trim().split(" ");
   const spec: typeof given = {
     type,
     ...definedFields(
       given,
-      read.filter((name) => !except.includes(name)),
+      listed(names).filter((name) => !except.includes(name)),
     ),
   };
   for (const name of LISTS) if (spec[name]) spec[name] = [...(spec[name] as Iterable<unknown>)];

@@ -43,7 +43,7 @@ One name per concept, used the same way in code and docs.
 | **Series** | One drawn line, area, bar set, or point set within a mark: one y field, one category of a `series` field (or of a category `color` field, which lines, areas, and bars split series by without one), or for lines, areas, and bars of several value fields and a series field, one **pair** of value field and series value, in field order and then the series field's. Tooltip rows are series. Its name is its mark's `label`, else its value field's label (one series, or wide data), its series value as the series field's display writes it, or a pair's both ("Revenue, North"); a pair's own name (`pairNames`) wins over all. |
 | **Identity** | What a series or a layout mark's item stands for: a value of a table's category field (following derived tables back to their source), a value field's or band's label in a table, a pair of a value field and a series field's value, or a value through a named scale (`model/identity.ts`). A pair's color follows the pair, its value field, or its series value (`encode.color.seriesPart`, or `color` naming the series field). Colors, legend entries, and visibility follow identities; each mark's series keys stay its own. |
 | **Orient** | The axis a line or area runs along (`orient`, "x" or "y"): the axis of its positions, which it is traced, reduced, and read along; its values are on the other. Bars lie along y when their positions are a category y, histograms when they bin `y`. |
-| **Scale** | Maps data values to pixels: linear, log, time, or band. A band scale maps category indices to evenly spaced bands. A scale of categories (`type: "ordinal"` in `scales`) maps a field's values to outputs: colors, shapes, dashes, or numbers. |
+| **Scale** | Maps data values to pixels: linear, log, time, or band. A band scale maps category indices to evenly spaced bands. A scale of categories (one with a `map`, or `type: "ordinal"`, in `scales`) maps a field's values to outputs: colors, shapes, dashes, or numbers. |
 | **Domain** | What a scale maps from (`domain`): two ends on a number or time axis; on a category axis, a **category domain**, the categories in their bands' order, each keeping its band with or without rows, and categories it leaves out after them. The band order is a category domain or the **rows' order** (`order: "rows"`), never both. |
 | **Break** | A span of time a time axis leaves out (nights, weekends, holidays): the axis measures the time it shows, and data inside a break is not drawn. |
 | **Axis** | The visual guide of a position scale. Its tick labels outside the plot stand one **tick label gap** from the axis line, on x and y alike: by default 8 px (0.65 em above 12 px), and farther by how far outward tick marks reach past 5 px; `labels.gap` counts from the marks' end. In specs, a scale's short form (`x`, `y`, `yRight`, and each of `yAxes`, a value axis of its own name) holds its scale and axis options in one object; `scales` holds scale options alone. |
@@ -179,12 +179,19 @@ formats, field displays, and expression trees; no functions or typed arrays.
   options and specs alike, and marks refuse mixed forms from untyped
   callers. Tables built with `new Table` rather than `table()` have no
   inferred schema, so marks check fields at runtime.
-- **Unknown options are refused**, against lists written from the public
-  functions' parameter types by `scripts/generate-option-keys.mjs`, in two
-  steps. Each function taking options (marks, guides, `createChart`,
-  `update`, static exports) checks their names on entry, synchronously,
-  against one space-separated string per function (`src/options/names.ts`,
-  checked by `src/options/refuse.ts`, which also words every refusal).
+- **Unknown options and values of the wrong kind are refused**, against
+  lists written from the public functions' parameter types by
+  `scripts/generate-option-keys.mjs`, in two steps. Each name is listed with
+  the kinds of values its type takes (`domain:lsnz`: a list of text,
+  numbers, or null; `src/options/kinds.ts`); which text or which numbers, the
+  code that reads the option checks. Each function taking options (marks,
+  guides, `createChart`, `update`, static exports, grids and their models)
+  checks their names and kinds on entry, synchronously, against one
+  space-separated string per function (`src/options/names.ts`,
+  `grid-names.ts`, checked by `src/options/refuse.ts`, which also words every
+  refusal). Names other libraries use are answered with Herceg's
+  (`closest.ts`; an axis' settings and plain values, in the full check's
+  `elsewhere.ts`).
   What options hold is checked by the full check (`src/options/check.ts`,
   with `keys.ts`, `misfit.ts`, and for `messages`, `messages.ts`): at any depth, by form (a calendar
   heatmap takes no `x`; a guide of `type: "axis"` takes an axis' options),
@@ -197,8 +204,9 @@ formats, field displays, and expression trees; no functions or typed arrays.
   exports import the full check; a mounted chart loads it after its first
   frame, as the interaction controller, and checks then what it took
   before, reporting a refusal as it reports options refused when it was
-  made (`onError`, in its place, `ready`); from then on `update` checks at
-  every depth at once, keeping the chart on a refusal. The full check
+  made (`onError`, in its place, `ready`); options the model failed on
+  without a refusal of its own are checked too, which says why. From then on
+  `update` checks at every depth at once, keeping the chart on a refusal. The full check
   imports nothing of the chart's code (it is handed `REFUSAL`), so that it
   stays a chunk of its own. The adapters' `<Chart>` split their props into
   chart options and the element's attributes (`src/options/host.ts`) the

@@ -4,8 +4,14 @@
 // only what it takes (fields/rules.ts). Spec validation shares the
 // messages (spec/validate.ts).
 
-import { intlWrites, NUMBER_OPTIONS, TIME_OPTIONS } from "../format/intl-options.ts";
+import {
+  intlWrites,
+  NUMBER_OPTIONS,
+  settingProblem,
+  TIME_OPTIONS,
+} from "../format/intl-options.ts";
 import { type FormatKit, type FormName, formatWriter, formOf } from "../format/patterns.ts";
+import { formatHere } from "../options/format-here.ts";
 import type { DisplayedKind } from "../spec/fields.ts";
 
 export const KINDS: readonly DisplayedKind[] = ["number", "time", "category"];
@@ -217,8 +223,12 @@ export function checkDisplay(display: unknown, at: string, kit: FormatKit, rule:
   }
 }
 
-/** Refuses a format its writers refuse, naming its path `at`. */
+/** Refuses a format its writers refuse, or would read otherwise than given, naming its path `at`. */
 export function checkFormat(format: unknown, at: string, kit: FormatKit): void {
+  if (typeof format === "string")
+    throw new Error(
+      `${at}: expected an object; received ${JSON.stringify(format)}; write ${formatHere(format)}`,
+    );
   if (typeof format !== "object" || format === null || Array.isArray(format))
     expected(at, 'a format such as { number: ",.2f" }', format);
   try {
@@ -226,13 +236,19 @@ export function checkFormat(format: unknown, at: string, kit: FormatKit): void {
     // Writers and Intl pass over settings they do not read, so those are refused here
     // (a fiscal year where it does not go, by the writers).
     for (const [key, value] of Object.entries(format)) {
-      if (key === "fiscal" || key === form || value === undefined) continue;
+      if (key === "fiscal" || value === undefined) continue;
       if (form === "intl" && !NUMBER_OPTIONS.includes(key) && !TIME_OPTIONS.includes(key))
         throw new Error(`${at}.${key}: not an Intl format option`);
-      if (form !== "intl" && !FORM_SETTINGS[form].includes(key))
+      if (form !== "intl" && key !== form && !FORM_SETTINGS[form].includes(key))
         throw new Error(`${at}.${key}: not a setting of { ${form} }; drop it`);
     }
     formatWriter(kit, format, !writes(format, "number"), "UTC", undefined, at);
+    // Last, for what the writers and Intl let through: theirs say more.
+    for (const [key, value] of Object.entries(format)) {
+      if (key === "fiscal" || value === undefined) continue;
+      const problem = settingProblem(key, value);
+      if (problem) throw new Error(`${at}.${key}: ${problem}`);
+    }
   } catch (error) {
     // Intl's own refusals do not name the format.
     const message = (error as Error).message;

@@ -21,6 +21,8 @@
 import { type GroupKey, groupId } from "../data/groups.ts";
 import type { SortKey } from "../data/order.ts";
 import type { Schema } from "../data/table.ts";
+import { REMOTE_PIVOT_NAMES } from "../options/grid-names.ts";
+import { refuseUnknown } from "../options/refuse.ts";
 import {
   type Column,
   type GridCellRead,
@@ -1125,6 +1127,7 @@ function checkOptions<S extends Schema>(options: RemotePivotModelOptions<S>) {
     throw new Error(
       `${SURFACE} source: the source answers no pivots; give it pivot(request, signal), as memorySource has`,
     );
+  refuseUnknown(SURFACE, options, REMOTE_PIVOT_NAMES);
   return options;
 }
 

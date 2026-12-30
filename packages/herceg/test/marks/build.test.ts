@@ -1,6 +1,5 @@
 // The specs mark functions write of options types do not allow, as
-// JavaScript or a cast may give them: null for an option not given, more
-// numbers than a pair, and ranges an object does not hold as its own.
+// JavaScript or a cast may give them: more numbers than a pair, and ranges an object does not hold as its own.
 import { describe, expect, it } from "vitest";
 import { table } from "../../src/data/table.ts";
 import {
@@ -35,26 +34,6 @@ const colored = {
 };
 
 describe("the specs of mark functions", () => {
-  it.each(Object.entries(colored))("leave out %s's ramp options given as null", (_, make) => {
-    const { spec } = make({ colors: null, colorDomain: null });
-    expect(spec).not.toHaveProperty("colors");
-    expect(spec).not.toHaveProperty("colorDomain");
-  });
-
-  it("leave out options of objects given as null", () => {
-    expect(colored.point({ jitter: null, radiusRange: null }).spec).toEqual({
-      type: "point",
-      ...xyc,
-    });
-    expect(colored.heatmap({ sampling: null }).spec).toEqual({ type: "heatmap", ...xyc });
-    expect(colored.hexbin({ bins: null, extent: null, aggregate: null }).spec).toEqual({
-      type: "hexbin",
-      x: "a",
-      y: "b",
-      bins: {},
-    });
-  });
-
   it.each(["geopoint", "point", "point3d", "surface"] as const)(
     "keep the two numbers of %s's domain alone",
     (name) => {
@@ -62,10 +41,9 @@ describe("the specs of mark functions", () => {
     },
   );
 
-  it("keep the two numbers of a radar's domain alone, and refuse null for one", () => {
+  it("keep the two numbers of a radar's domain alone", () => {
     const options = { category: "k", value: "c" };
     expect(radar(t, loose({ ...options, domain: [0, 9, 20] })).spec.domain).toEqual([0, 9]);
-    expect(() => radar(t, loose({ ...options, domain: null }))).toThrow(TypeError);
   });
 
   /** A range that writes itself as another in JSON. */

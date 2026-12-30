@@ -3,7 +3,6 @@ checks and spec helpers of options many marks take."""
 
 from __future__ import annotations
 
-import difflib
 import functools
 import inspect
 import math
@@ -19,6 +18,7 @@ from .._errors import (
     ChartError,
     UnknownOption,
     check_hints,
+    correction,
     hints_of,
     is_finite,
     keys_shown,
@@ -148,49 +148,6 @@ def _check_method_options(function: Callable[_P, _R]) -> Callable[_P, _R]:
     return checked
 
 
-#: Names other libraries give options herceg names otherwise (Plotly
-#: Express, Seaborn, matplotlib), and the options a helper may take instead.
-_ELSEWHERE: dict[str, tuple[str, ...]] = {
-    "alpha": ("opacity", "fill_opacity"),
-    "linewidth": ("stroke_width",),
-    "lw": ("stroke_width",),
-    "linestyle": ("dash",),
-    "ls": ("dash",),
-    "marker": ("symbol", "markers"),
-    "markersize": ("radius", "size"),
-    "ms": ("radius", "size"),
-    "c": ("color", "stroke", "fill"),
-    "edgecolor": ("stroke",),
-    "facecolor": ("fill",),
-    "label": ("name",),
-    "cmap": ("colors",),
-    "vmin": ("color_domain",),
-    "vmax": ("color_domain",),
-    "color": ("series", "stroke", "fill"),
-    "colour": ("color", "series", "stroke", "fill"),
-    "hue": ("series",),
-    "hue_order": ("series_order",),
-    "row": ("facet_row",),
-    "col": ("facet_column",),
-    "facet_col": ("facet_column",),
-    "col_wrap": ("facet_columns",),
-    "facet_col_wrap": ("facet_columns",),
-    "template": ("theme",),
-    "labels": ("x_axis", "y_axis"),
-    # Seaborn's statistical options herceg names as its marks do.
-    "weights": ("weight",),
-    "stat": ("normalize",),
-    "whis": ("whiskers",),
-    "showfliers": ("outliers",),
-    "k_depth": ("depth",),
-    "outlier_prop": ("outlier_proportion",),
-    "fill": ("filled",),
-    "err_style": ("error_style",),
-    "kde_kws": ("kde_options",),
-    "gridsize": ("grid_size",),
-}
-
-
 #: Options of bars a waterfall refuses, with what to do instead.
 _WATERFALL_REFUSED = {
     "series": (
@@ -208,17 +165,7 @@ def _unknown_option(function: Callable[..., Any], name: str, known: set[str]) ->
     location = "Chart" if constructor else function.__name__
     where = "herceg.express" if function.__module__.startswith("herceg.express") else "herceg"
     help_name = "Chart" if constructor else function.__qualname__ if method else location
-    suggested = [option for option in _ELSEWHERE.get(name, ()) if option in known]
-    if name in ("markersize", "ms") and "radius" in suggested:
-        suggested = ["radius"]
-    # A known foreign option with no equivalent must not get an unrelated fuzzy match.
-    if name not in _ELSEWHERE:
-        suggested += difflib.get_close_matches(name, sorted(known), n=1, cutoff=0.7)
-    hint = (
-        f"did you mean {' or '.join(repr(option) for option in suggested)}?"
-        if suggested
-        else f"see help({where}.{help_name}) for the options it takes"
-    )
+    hint = correction(name, known) or f"see help({where}.{help_name}) for the options it takes"
     if name == "zorder":
         hint = (
             "did you mean 'z_index'? marks draw in the order given, or by z_index"

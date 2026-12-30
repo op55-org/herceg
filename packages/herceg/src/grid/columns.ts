@@ -19,6 +19,8 @@ import { missingValue } from "../fields/values.ts";
 import { FULL_TIME, numberFormatter, timeFormatter } from "../format/format.ts";
 import { formatWriter } from "../format/patterns.ts";
 import type { TimeZone } from "../format/zone.ts";
+import { GRID_COLUMN_NAMES } from "../options/grid-names.ts";
+import { refuseUnknown } from "../options/refuse.ts";
 import type { FormatSpec, NumberFormatSpec, TimeFormatSpec } from "../spec/guides.ts";
 import type { GridCellRead, GridTotalsLabel } from "./base.ts";
 import {
@@ -348,6 +350,8 @@ export function describeColumns(
     const id = columnId(column);
     if (contents.has(id)) throw new Error(`Two grid columns have the id "${id}"`);
     contents.set(id, describeColumn(table, column, settings, `${settings.surface} columns[${i}]`));
+    // Last, for what its own checks let through: theirs say more.
+    refuseUnknown(settings.surface, column, GRID_COLUMN_NAMES, undefined, `columns[${i}].`);
   });
   checkHeadings(columns, contents, settings.surface);
   return contents;

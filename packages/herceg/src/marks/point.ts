@@ -37,7 +37,7 @@ import { ChartError } from "../spec/errors.ts";
 import type { Clip, ColorType, Dodge, Frozen, PointSpec } from "../spec/spec.ts";
 import type { SelectionLooks } from "../spec/state.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
-import { dropEmpty, settlePairs, sourceOf, specOf } from "./build.ts";
+import { settlePairs, sourceOf, specOf } from "./build.ts";
 import { dodgeGroup, jitterOf, type Slot, STILL, WHOLE } from "./dodge.ts";
 import type {
   Channel,
@@ -1546,7 +1546,6 @@ export function point<S extends Schema>(
   // A radius or a size, as the options' types allow; the mark refuses both from others.
   const spec = specOf<PointSpec>("point", POINT_NAMES, options, table);
   settlePairs(spec);
-  dropEmpty("jitter")(spec);
   // Specs name symbol fields as { field }, so a reader never mistakes one for a shape.
   const { symbol } = options;
   if (typeof symbol === "string" && !SYMBOLS.includes(symbol as SymbolName) && table.has(symbol))

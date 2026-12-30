@@ -218,12 +218,16 @@ not take are refused rather than ignored, when given as `undefined` too,
 with the name likely meant:
 `line strokeWidht: no such option; did you mean "strokeWidth"?`,
 `axis tiks: no such option; did you mean "ticks"?`, and for the chart's
-own, `y2: no such chart option; did you mean "yRight"?`. Marks that draw
+own, `y2: no such chart option; did you mean "yRight"?`. Names other
+libraries use are answered with Herceg's (`line smooth: no such option; did
+you mean "curve"?`). So are values of the wrong kind, `null` among them:
+`line strokeWidth: expected a number; received "2"`. Marks that draw
 the rows they are given take no `where`
 (`bar where: no such option; pass rowView(t, { filter }) as the data`).
 Each function refuses the names it does not take at once; `table` and the
 other functions making tables name the options they take. What options
-hold (`tooltip.fields[1].lable`, a bar's `labels.overlpGroup`; settings
+hold (`tooltip.fields[1].lable`; `y.format: expected an object or a
+function; received "$,.0f"; write { number: ",.0f", prefix: "$" }`; settings
 given as `undefined` inside them are left alone), and options of two
 forms given together, the chart refuses: static exports
 at once, and a mounted chart once its full check of options loads, right

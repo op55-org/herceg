@@ -558,11 +558,11 @@ export class LookScales {
         this.#channel.set(name, new ChannelScale(name, spec, colorChannels));
       } else if (spec.type === "identity") {
         this.#identity.add(name);
-      } else if (spec.type === "ordinal") {
+      } else if (spec.type === "ordinal" || (spec.type === undefined && "map" in spec)) {
         this.#ordinal.set(name, this.#ordinalScale(name, spec, at, previous));
       } else {
         throw new TypeError(
-          `${at}: expected a channel scale ({ type, range }), a scale of categories (type: "ordinal"), or { type: "identity" }; received ${JSON.stringify(spec)}`,
+          `${at}: expected a channel scale ({ type, range }), a scale of categories ({ map }, or type: "ordinal"), or { type: "identity" }; received ${JSON.stringify(spec)}`,
         );
       }
     }

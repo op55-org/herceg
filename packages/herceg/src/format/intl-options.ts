@@ -48,6 +48,24 @@ export const TIME_OPTIONS = [
   "timeZoneName",
 ];
 
+/**
+ * Why `value` is refused of format setting `key`, Intl's or a form's, where
+ * it is of another kind than the setting's: Intl converts it (hour12
+ * "false" to true).
+ */
+export function settingProblem(key: string, value: unknown): string | undefined {
+  const [kind, word] =
+    key === "hour12"
+      ? ["boolean", "true or false"]
+      : /Digits$|Increment$|^(maxUnits|decimals)$/.test(key)
+        ? ["number", "a number"]
+        : ["string", "text"];
+  // Grouping is by name, or on or off.
+  if (typeof value === kind || (key === "useGrouping" && typeof value === "boolean"))
+    return undefined;
+  return `expected ${word}; received ${JSON.stringify(value)}`;
+}
+
 /** Whether Intl options `format` can write `kind`: its formatter takes every option given ({} writes either). */
 export function intlWrites(format: object, kind: "number" | "time"): boolean {
   const options = kind === "time" ? TIME_OPTIONS : NUMBER_OPTIONS;

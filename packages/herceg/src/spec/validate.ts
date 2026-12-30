@@ -17,7 +17,12 @@ import {
   regexProblem,
   urlProblem,
 } from "../fields/check.ts";
-import { intlWrites, NUMBER_OPTIONS, TIME_OPTIONS } from "../format/intl-options.ts";
+import {
+  intlWrites,
+  NUMBER_OPTIONS,
+  settingProblem,
+  TIME_OPTIONS,
+} from "../format/intl-options.ts";
 import { formatWriter, formOf } from "../format/patterns.ts";
 import { basemapProblem, MERCATOR_ONLY, NOT_PROJECTION } from "../geo/basemap.ts";
 import {
@@ -54,7 +59,9 @@ import { GUIDE_KIT } from "../model/guides.ts";
 import type { InteractionConfig } from "../model/model.ts";
 import { panelInteraction } from "../model/panel-interaction.ts";
 import { axisTypeProblem } from "../options/axis-type.ts";
-import { closest } from "../options/closest.ts";
+import { closest, likely } from "../options/closest.ts";
+import { writtenHere } from "../options/elsewhere.ts";
+import { formatHere } from "../options/format-here.ts";
 import { markAxisProblem } from "../options/mark-axis.ts";
 import { MESSAGE_PLACES, messageProblem } from "../options/messages.ts";
 import { checkBreaks } from "../scale/break-rules.ts";
@@ -947,7 +954,11 @@ function format(type: unknown): Check {
       ...(type !== "linear" && type !== "log" ? TIME_OPTIONS : []),
       ...(type !== "time" ? NUMBER_OPTIONS : []),
     ];
-    properties(v, path, {}, known);
+    properties(
+      v,
+      path,
+      Object.fromEntries(known.map((key) => [key, without((value) => settingProblem(key, value))])),
+    );
   };
 }
 
@@ -1160,6 +1171,11 @@ function axisFormat(type: unknown): Check {
   const intl = format(type);
   return (v, path) => {
     noFunction(v, path, 'give Intl options, { number: ",.2f" }, or { time: "%H:%M" }');
+    if (typeof v === "string")
+      throw refusal(
+        path,
+        `expected an object; received ${JSON.stringify(v)}; write ${formatHere(v)}`,
+      );
     if (!isRecord(v)) return intl(v, path);
     const form = delegating(path, () => formOf(v, path));
     if (form === "intl") return intl(v, path);
@@ -2155,10 +2171,10 @@ const namedScale: Check = (v, path) => {
   if (type === "identity")
     return properties(v, path, { type: string } satisfies ChecksOf<IdentityScaleSpec>);
   if (type === "linear" || type === "log" || type === "time") return scaleSettings(v, path);
-  if (type !== "ordinal")
+  if (type !== "ordinal" && (type !== undefined || !("map" in v)))
     fail(
       `${path}.type`,
-      '"ordinal", "identity", a position scale\'s "linear", "log", or "time", or with a range a channel scale\'s "linear", "log", or "sqrt"',
+      '"ordinal" (or a map), "identity", a position scale\'s "linear", "log", or "time", or with a range a channel scale\'s "linear", "log", or "sqrt"',
       type,
     );
   ordinalSettings(v, path);
@@ -4231,7 +4247,7 @@ export function findUnknown(spec: unknown): UnknownProperty[] {
 export function describeUnknown({ path, known }: UnknownProperty): string {
   if (tiledProjection(path)) return `${path} (a street map goes in basemap)`;
   const name = path.slice(path.lastIndexOf(".") + 1);
-  const meant = closest(name, known);
+  const meant = likely(name, known);
   return meant === undefined ? path : `${path} (did you mean "${meant}"?)`;
 }
 
@@ -4254,19 +4270,26 @@ export function unknownRefusal(unknown: readonly UnknownProperty[]): ChartError 
 export function unknownError(unknown: readonly UnknownProperty[]): string {
   const [first, ...rest] = unknown;
   const name = first!.path.slice(first!.path.lastIndexOf(".") + 1);
-  const meant = closest(name, first!.known);
+  const meant = likely(name, first!.known);
+  const written = writtenHere(
+    name,
+    first!.path.split(/[.[]/),
+    first!.known,
+    (settings) => `{ type: "axis", ${settings} }`,
+  );
   const fix =
     // Tiles go under maps from the chart's own option, not its projection.
     tiledProjection(first!.path)
       ? "a street map goes in the chart's basemap: { tiles, attribution }"
-      : meant !== undefined
-        ? `did you mean "${meant}"?`
-        : // Marks without color choose theirs: by series, by category, or one of their own.
-          name === "color" && first!.known.includes("type")
-          ? first!.known.includes("series")
-            ? "the mark colors by series; give series, the field naming them"
-            : "the mark chooses its colors itself; remove it (fill or stroke, where it takes them, set one)"
-          : 'remove it, or load with { unknown: "warn" } or "ignore"';
+      : (written ??
+        (meant !== undefined
+          ? `did you mean "${meant}"?`
+          : // Marks without color choose theirs: by series, by category, or one of their own.
+            name === "color" && first!.known.includes("type")
+            ? first!.known.includes("series")
+              ? "the mark colors by series; give series, the field naming them"
+              : "the mark chooses its colors itself; remove it (fill or stroke, where it takes them, set one)"
+            : 'remove it, or load with { unknown: "warn" } or "ignore"'));
   const more = rest.length > 0 ? ` (also unknown: ${rest.map(describeUnknown).join(", ")})` : "";
   return `${first!.path}: not a property of herceg's spec format; ${fix}${more}`;
 }

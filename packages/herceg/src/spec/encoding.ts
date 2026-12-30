@@ -175,7 +175,8 @@ export interface EncodingsSpec {
  * color").
  */
 export interface OrdinalScaleSpec {
-  type: "ordinal";
+  /** Needed only without a `map`, which no other scale has. */
+  type?: "ordinal";
   /**
    * Which panels share the scale's mapping: every panel of the chart (the
    * default), or each panel its own ("panel"), whose values then take

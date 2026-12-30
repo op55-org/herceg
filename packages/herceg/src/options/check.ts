@@ -7,6 +7,7 @@
 import type { Mark } from "../marks/mark.ts";
 import type { ChartErrorInfo } from "../spec/errors.ts";
 import { axisTypeProblem } from "./axis-type.ts";
+import { valueHere, writtenHere } from "./elsewhere.ts";
 import { CHART_KEYS, MARK_KEYS } from "./keys.ts";
 import { markAxisProblem } from "./mark-axis.ts";
 import { type Keys, misfit } from "./misfit.ts";
@@ -30,7 +31,7 @@ export function checkChart(
   refusal: Refusal,
   whole: object = options,
 ): void {
-  refusal.refuseUnknown(where, options, refusal.chart);
+  refusal.refuseMarks(where, (whole as { marks?: unknown }).marks);
   checkOptions(where, options, CHART_KEYS, refusal);
   checkAxes(whole, refusal);
   checkTypes(where, options, refusal);
@@ -56,7 +57,7 @@ function checkAxes(options: object, refusal: Refusal): void {
   }
 }
 
-type Axis = { type?: unknown } | undefined;
+type Axis = { type?: unknown; name?: unknown } | undefined;
 interface Axes {
   x?: Axis;
   y?: Axis;
@@ -107,28 +108,39 @@ export function checkOptions(
   refusal: Refusal,
   written?: ReadonlyMap<string, string>,
 ): void {
-  const found = misfit(options, keys);
+  const found = misfit(options, keys, refusal.takes);
   if (!found) return;
   const { path } = found;
+  const names = found.keys ? [...(found.keys.options?.keys() ?? [])] : [];
+  // The option: of an item of a list, the list's.
+  const name = String(path.findLast((part) => typeof part === "string"));
   // Tiles go under maps from the chart's own option, not its projection.
   const tiled =
-    keys === CHART_KEYS && path.length === 2 && path[0] === "projection" && TILED.has(path[1]!);
+    keys === CHART_KEYS && path.length === 2 && path[0] === "projection" && TILED.has(name);
+  let problem: string;
+  if (found.kinds !== undefined) {
+    const value = path.reduce<unknown>((held, part) => (held as never)[part], options);
+    const write = valueHere(path, name, value, found.kinds);
+    problem = `${refusal.wrongKind(found.kinds, value)}${write ? `; write ${write}` : ""}`;
+  } else if (tiled)
+    // As geo/basemap.ts `IN_BASEMAP` says it (this module imports none of the chart's).
+    problem = "no such option; a street map goes in the chart's basemap: { tiles, attribution }";
+  else if (found.with !== undefined) problem = `not taken with ${found.with}; drop one of them`;
+  else {
+    // One of the chart's `yAxes`, by the name guides know its scale by.
+    const axis = path[0] === "yAxes" && (options as Given).yAxes?.[path[1] as number];
+    const write = writtenHere(name, axis ? ["yAxes", String(axis.name), name] : path, names);
+    problem = write
+      ? `no such option; ${write}`
+      : refusal.noSuch(
+          name,
+          names,
+          keys === CHART_KEYS && path.length === 1 ? "chart" : undefined,
+          "remove it",
+        );
+  }
   path[0] = written?.get(String(path[0])) ?? path[0]!;
-  throw refusal.invalid(
-    where,
-    pathText(path, refusal),
-    tiled
-      ? // As geo/basemap.ts `IN_BASEMAP` says it (this module imports none of the chart's).
-        "no such option; a street map goes in the chart's basemap: { tiles, attribution }"
-      : found.with === undefined
-        ? refusal.noSuch(
-            String(path.at(-1)),
-            found.keys.options?.keys() ?? [],
-            undefined,
-            "remove it",
-          )
-        : `not taken with ${found.with}; drop one of them`,
-  );
+  throw refusal.invalid(where, pathText(path, refusal), problem);
 }
 
 /** Settings of a street map, which a projection takes none of (geo/basemap.ts `NOT_PROJECTION`). */

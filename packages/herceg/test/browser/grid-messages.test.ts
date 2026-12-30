@@ -832,6 +832,6 @@ describe("words given anew", () => {
         columns: [{ field: "k" }],
         messages: "x",
       } as never),
-    ).toThrow("grid messages: expected an object of words");
+    ).toThrow("grid messages: expected an object; received");
   });
 });

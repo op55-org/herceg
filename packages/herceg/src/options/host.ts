@@ -30,7 +30,7 @@ export function chartProps(props: Readonly<Record<string, unknown>>): {
   const attributes: Record<string, unknown> = {};
   for (const name in props) {
     if (!Object.hasOwn(props, name)) continue;
-    if (!CHART_NAMES[0].includes(` ${name} `) && HOST.test(name)) attributes[name] = props[name];
+    if (!CHART_NAMES[0].includes(` ${name}:`) && HOST.test(name)) attributes[name] = props[name];
     else options[name] = props[name];
   }
   let refused: ChartError | undefined;

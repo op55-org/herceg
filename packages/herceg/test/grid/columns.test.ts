@@ -40,6 +40,32 @@ const placed = (m: ReturnType<typeof model>) =>
   m.columnLayout.map(({ id, x, width, pinned }) => [id, x, width, pinned]);
 const ids = (m: ReturnType<typeof model>) => m.columnLayout.map(({ id }) => id);
 
+describe("grid options", () => {
+  it("are refused where unknown or of the wrong kind, the model's and its columns'", () => {
+    const data = rowView(table({ ms: [1, 2] }));
+    const columns = [{ field: "ms" }];
+    const model = (options: object) => () =>
+      createGridModel({ data, columns, ...options } as never);
+    expect(model({ colums: [] })).toThrow('grid colums: no such option; did you mean "columns"?');
+    expect(model({ selection: "row" })).toThrow(
+      'grid selection: expected an object; received "row"',
+    );
+    expect(model({ columns: [{ field: "ms", title: 5 }] })).toThrow(
+      "grid columns[0].title: expected text; received 5",
+    );
+    expect(model({ columns: [{ field: "ms", label: "Ms" }] })).toThrow(
+      'grid columns[0].label: no such option; did you mean "title"?',
+    );
+    const format = (given: unknown) => model({ columns: [{ field: "ms", format: given }] });
+    expect(format("$,.0f")).toThrow(
+      'grid columns[0].format: expected an object; received "$,.0f"; write { number: ",.0f", prefix: "$" }',
+    );
+    expect(format({ maximumFractionDigits: "2" })).toThrow(
+      'grid columns[0].format.maximumFractionDigits: expected a number; received "2"',
+    );
+  });
+});
+
 describe("resizing grid columns", () => {
   it("sets widths no narrower than the minimum, and places the columns after them", () => {
     const m = model();

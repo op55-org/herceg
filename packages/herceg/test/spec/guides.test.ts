@@ -68,6 +68,14 @@ describe("format patterns", () => {
     expect(valid({ x: { type: "time", format: { number: ".1f" } } })).toThrow(
       /^x\.format\.number: expected \{ time: "\.\.\." \}/,
     );
+    // Intl would read the text "false" as true.
+    const text = {
+      marks,
+      x: { type: "time", format: { hour12: "false" } },
+    } as unknown as ChartSpec;
+    expect(() => validateSpec(text)).toThrow(
+      'x.format.hour12: expected true or false; received "false"',
+    );
     const mixed = { marks, y: { format: { number: ".1f", maximumFractionDigits: 1 } } };
     expect(checkSpec(mixed as unknown as ChartSpec)).toEqual(["y.format.maximumFractionDigits"]);
   });
@@ -103,9 +111,11 @@ describe("scales and guides", () => {
     expect(
       valid({ scales: { site: { type: "ordinal", domain: ["a"], map: { a: "#000000" } } } }),
     ).not.toThrow();
+    // A map says it is of categories.
+    expect(valid({ scales: { site: { map: { a: "#000000" } } } })).not.toThrow();
     const other = { marks, scales: { temperature: { domain: [0, 1] } } } as unknown as ChartSpec;
     expect(() => validateSpec(other)).toThrow(
-      'scales.temperature.type: expected "ordinal", "identity", a position scale\'s "linear", "log", or "time", or with a range a channel scale\'s "linear", "log", or "sqrt"; received undefined',
+      'scales.temperature.type: expected "ordinal" (or a map), "identity", a position scale\'s "linear", "log", or "time", or with a range a channel scale\'s "linear", "log", or "sqrt"; received undefined',
     );
   });
 

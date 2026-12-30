@@ -160,7 +160,7 @@ export function plannedLegends(kit: GuideKit, config: ChartConfig): Planned | un
       path: "chart legend",
     });
   const scales = Object.entries(config.scales ?? {}).flatMap(([name, scale]) =>
-    scale?.type === "ordinal" ? [name] : [],
+    scale && (scale.type === "ordinal" || "map" in scale) ? [name] : [],
   );
   for (const plan of colorbars) {
     const name = plan.scale?.scale;

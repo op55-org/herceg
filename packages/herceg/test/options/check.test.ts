@@ -3,6 +3,7 @@
 // name at once (options/refuse.ts, names.ts), and at every depth and by
 // form where a chart takes them, by the full check (options/check.ts,
 // keys.ts), which static exports import.
+import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import { compileFields } from "../../src/fields.ts";
 import { specToPDF, specToSnapshot } from "../../src/from-spec.ts";
@@ -274,6 +275,116 @@ describe("static output", () => {
     });
   });
 
+  it("refuses values of kinds an option does not take, at any depth, with what to write", () => {
+    const mark = marks[0]!;
+    for (const [options, message] of [
+      [
+        { y: { format: "$,.0f" } },
+        'y.format: expected an object or a function; received "$,.0f"; write { number: ",.0f", prefix: "$" }',
+      ],
+      [
+        { x: { tooltipFormat: "%b %Y" } },
+        'x.tooltipFormat: expected an object or a function; received "%b %Y"; write { time: "%b %Y" }',
+      ],
+      [{ y: { format: 5 } }, "y.format: expected an object or a function; received 5"],
+      [{ x: "Date" }, 'x: expected an object; received "Date"; write { title: "Date" }'],
+      [
+        { legend: "bottom" },
+        'legend: expected true, false, or an object; received "bottom"; write { place: { side: "bottom" } }',
+      ],
+      [{ marks: mark }, "marks: expected a list; received an object; write it in a list, [...]"],
+      [
+        { marks: [mark, false] },
+        "marks[1]: expected a mark; received false; leave it out, as [...].filter(Boolean) does",
+      ],
+      [
+        { marks: undefined },
+        "marks: expected a list; received undefined; give [line(data, { x, y })]",
+      ],
+      [
+        { marks: new Set([mark]) },
+        "marks: expected a list; received an object; write it in a list, [...]",
+      ],
+      // Settings of another realm, as a frame's.
+      [
+        { y: runInNewContext("({ format: 5 })") },
+        "y.format: expected an object or a function; received 5",
+      ],
+      [{ guides: [undefined] }, "guides[0]: expected an object; received undefined"],
+      [{ title: null }, "title: expected text or an object; received null"],
+      [
+        { fields: { y: "Load" } },
+        'fields.y: expected an object; received "Load"; write { label: "Load" }',
+      ],
+      [
+        { scales: { color: { map: { a: true } } } },
+        "scales.color.map.a: expected text, a number, or a list; received true",
+      ],
+    ] as const)
+      expect(
+        refusal(() => renderToSVG(loose({ marks, width: 300, height: 200, ...options }))).message,
+      ).toBe(`renderToSVG ${message}`);
+    // Of a mark's options, its own as it is made, and what they hold as the chart takes it.
+    expect(refusal(() => line(t, loose({ x: "x", y: "y", color: { mon: "blue" } }))).message).toBe(
+      'line color: expected text; received an object; categories take theirs in the chart\'s scales: { color: { map: { EU: "blue" } } }',
+    );
+    const nothing = line(t, loose({ x: "x", y: "y", tooltip: { content: [null] } }));
+    expect(refusal(() => renderToSVG({ marks: [nothing], width: 300, height: 200 })).message).toBe(
+      "line tooltip.content[0]: expected text or an object; received null",
+    );
+    const encoded = line(t, loose({ x: "x", y: "y", encode: { color: "day" } }));
+    expect(refusal(() => renderToSVG({ marks: [encoded], width: 300, height: 200 })).message).toBe(
+      'line encode.color: expected an object or a list; received "day"; write { field: "day" }',
+    );
+  });
+
+  it("refuses a domain without both its ends", () => {
+    for (const domain of [[], [0, null], [0], [0, Number.NaN], [0, 100, null]])
+      expect(() => renderToSVG(loose({ marks, width: 300, height: 200, y: { domain } }))).toThrow(
+        "chart y.domain: the axis shows numbers or times; give its two ends, or drop domain",
+      );
+  });
+
+  it("answers names other libraries use with Herceg's", () => {
+    const rotated = "labels: { rotation: -45 } })]";
+    for (const [options, message] of [
+      [{ x: { label: "T" } }, 'x.label: no such option; write title: "Text"'],
+      [{ y: { max: 5 } }, "y.max: no such option; write both ends, domain: [0, 100]"],
+      [
+        { yRight: { rotation: 5 } },
+        `yRight.rotation: no such option; write guides: [axis({ scale: "yRight", ${rotated}`,
+      ],
+      [
+        { legend: { position: "top" } },
+        'legend.position: no such option; write place: { side: "bottom" }',
+      ],
+      [
+        { yAxes: [{ name: "temp", rotation: 30 }] },
+        `yAxes[0].rotation: no such option; write guides: [axis({ scale: "temp", ${rotated}`,
+      ],
+      // A 3D chart's z has no guide to write.
+      [{ z: { rotation: 30 } }, "z.rotation: no such option; remove it"],
+      [
+        { options: {} },
+        "options: no such chart option; give its settings on the chart itself, beside marks",
+      ],
+      // Not the closest name, marks.
+      [{ dark: true }, 'dark: no such chart option; did you mean "theme"?'],
+      [{ onClick: () => {} }, 'onClick: no such chart option; use chart.on("click", listener)'],
+    ] as const)
+      expect(
+        refusal(() => renderToSVG(loose({ marks, width: 300, height: 200, ...options }))).message,
+      ).toBe(`renderToSVG ${message}`);
+    expect(refusal(() => line(t, loose({ x: "x", y: "y", smooth: true }))).message).toBe(
+      'line smooth: no such option; did you mean "curve"?',
+    );
+    // Where an option of that name is taken, it is that one; where Herceg's is not, no answer.
+    expect(() => bar(t, { x: "day", y: "y", width: { px: 10 } })).not.toThrow();
+    expect(refusal(() => bar(t, loose({ x: "day", y: "y", points: true }))).message).toBe(
+      "bar points: no such option; remove it",
+    );
+  });
+
   it("takes compiled fields as built, and displays by field name as settings", () => {
     const fields = compileFields({ y: { label: "Y" } });
     expect(() => renderToSVG({ marks, width: 300, height: 200, fields })).not.toThrow();
@@ -385,7 +496,7 @@ describe("checkOptions", () => {
   const outer = keys("a b*|c|d", inner);
 
   it("checks records by any name, and lists of a record's items", () => {
-    const named = record(inner);
+    const named = record("o", inner);
     expect(() =>
       checkOptions("f", { p: { label: 1 }, "q r": { label: 2 } }, named, REFUSAL),
     ).not.toThrow();
@@ -395,7 +506,7 @@ describe("checkOptions", () => {
         message: 'f ["q r"].lable: no such option; did you mean "label"?',
       },
     );
-    const fields = keys("fields*", record(inner, keys("match label")));
+    const fields = keys("fields*", record("o", inner, keys("match label")));
     expect(() =>
       checkOptions("f", { fields: [{ match: 1, label: 2 }] }, fields, REFUSAL),
     ).not.toThrow();

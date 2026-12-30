@@ -43,7 +43,7 @@ import type {
 import type { SelectionLooks } from "../spec/state.ts";
 import { dashPattern } from "../style/dash.ts";
 import { type PaintReader, surface, type Theme } from "../theme.ts";
-import { dropEmpty, settleRamp, sourceOf, specOf } from "./build.ts";
+import { settleRamp, sourceOf, specOf } from "./build.ts";
 import type { DrawnMark, PickQuery, PickResult } from "./drawn.ts";
 import { after, fieldName, fieldWriter } from "./field-text.ts";
 import {
@@ -2051,7 +2051,6 @@ export function heatmap<S extends Schema>(
   const other = options.date === undefined ? CALENDAR_ONLY : GRID_ONLY;
   const spec = specOf<HeatmapSpec>("heatmap", HEATMAP_NAMES, options, table, other);
   settleRamp(spec);
-  dropEmpty("sampling")(spec);
   return made(
     new HeatmapMark(spec, table, view) as unknown as TableMark<Frozen<HeatmapSpec>, S>,
     "heatmap",

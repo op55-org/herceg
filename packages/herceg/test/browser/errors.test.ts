@@ -306,6 +306,32 @@ describe("charts that cannot draw", () => {
       chart.destroy();
     });
 
+    it("explain what the chart failed on before it arrived, told once", async () => {
+      const marks = [line(data(), { x: "t", y: "v" })];
+      const written = 'write { number: ",.0f", prefix: "$" }';
+      for (const [options, explained] of [
+        // A format in text, which Intl would pass over, draws no wrong ticks meanwhile.
+        [{ y: { format: "$,.0f" } }, written],
+        [{ y: { format: 5 } }, "y.format: expected an object or a function; received 5"],
+        [{ guides: [null] }, "guides[0]: expected an object; received null"],
+        // Left to itself: the check has no better word for it.
+        [{ y: { domain: [0, 100, null] } }, "chart y.domain: the axis shows numbers or times"],
+      ] as const) {
+        forgetChecks();
+        const errors: string[] = [];
+        const onError = ({ message }: Error) => errors.push(message);
+        const chart = createChart(host, { marks, onError, ...options } as never);
+        await expect(chart.ready).rejects.toThrow(explained);
+        expect(alert()!.textContent).toContain(explained);
+        chart.render();
+        expect(errors).toEqual([expect.stringContaining(explained)]);
+        expect(chart.update({ marks, y: undefined, guides: undefined })).toBe(true);
+        chart.render();
+        expect(alert()).toBeNull();
+        chart.destroy();
+      }
+    });
+
     it("are messages' too, whose check loads with the first a chart is given", async () => {
       forgetChecks();
       const oops = { other: "oops" } as never;

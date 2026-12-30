@@ -19,6 +19,7 @@ import { root } from "./contracts/source.mjs";
 import {
   constantOf,
   describeOptions,
+  GRID_NAMES_PATH,
   KEYS_PATH,
   NAMES_PATH,
   optionLists,
@@ -27,8 +28,9 @@ import {
 const API = JSON.parse(readFileSync(join(root, "test/contracts/api.json"), "utf8"));
 
 test("the shipped lists are the ones the functions' types make", () => {
-  const { names, keys } = optionLists();
+  const { names, gridNames, keys } = optionLists();
   assert.equal(names, readFileSync(NAMES_PATH, "utf8"), "run npm run option-keys");
+  assert.equal(gridNames, readFileSync(GRID_NAMES_PATH, "utf8"), "run npm run option-keys");
   assert.equal(keys, readFileSync(KEYS_PATH, "utf8"), "run npm run option-keys");
 });
 
@@ -53,6 +55,7 @@ test("the shipped keys read back as the settings described, at every depth", asy
       compare(keys.items, index(node.items), `${path}[i]`);
     } else {
       const options = Object.keys(node.options).sort();
+      assert.deepEqual(Object.fromEntries(keys.kinds), node.kinds, `${path}: kinds`);
       assert.deepEqual([...keys.options.keys()].sort(), options, path);
       for (const option of options)
         compare(keys.options.get(option), index(node.options[option]), `${path}.${option}`);
@@ -83,8 +86,15 @@ test("each function's names are those its keys take at the top", async () => {
     exported.map((name) => name.replace(/_KEYS$/, "_NAMES")).sort(),
   );
   for (const name of exported) {
-    const [list] = names[name.replace(/_KEYS$/, "_NAMES")];
-    assert.deepEqual(list.trim().split(" "), [...unpack(keys[name]).options.keys()].sort(), name);
+    const { options, kinds } = unpack(keys[name]);
+    // With the kinds each takes, of a list's items by the keys alone.
+    assert.deepEqual(
+      names[name.replace(/_KEYS$/, "_NAMES")][0].trim().split(" "),
+      [...options.keys()]
+        .sort()
+        .map((option) => `${option}:${kinds.get(option).replace(/l.*/, "l")}`),
+      name,
+    );
   }
   // The chart checks each mark function's options by its name.
   for (const [mark, held] of Object.entries(keys.MARK_KEYS))

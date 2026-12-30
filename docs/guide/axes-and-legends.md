@@ -128,7 +128,7 @@ positions unchanged while the plot clips the excess.
 | `place` | The chart's `x` on `"top"` or `"bottom"`, its `y` on `"left"` or `"right"` (`{ side }`, Python `hg.Place(side=...)`), as an [axis](#axes) on that side. |
 | `room` | The pixels the axis takes beside the plots, as an [axis'](#axes) `room`. A subplot's own holds that subplot's axis, and subplots without one take the chart's; plots across a layout's track still line up. |
 
-`scales` also holds scales of categories (`{ type: "ordinal", ... }`) that
+`scales` also holds scales of categories (`{ map }`, or `{ type: "ordinal", ... }`) that
 channels read by name, and position scales of a mark's own (see
 [Styling](styling.md#scales-of-categories) and
 [Marks](marks.md#placing-rows-by-pixels-or-fractions)).

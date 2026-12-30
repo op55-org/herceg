@@ -152,15 +152,127 @@ class UnknownOption(TypeError):
     raises for one, with herceg's suggestion of what was meant."""
 
 
+#: Names other libraries give options herceg names otherwise (Plotly, Seaborn,
+#: matplotlib, Chart.js, ECharts), and the options taken here instead.
+_ELSEWHERE: dict[str, tuple[str, ...]] = {
+    "alpha": ("opacity", "fill_opacity"),
+    "linewidth": ("stroke_width",),
+    "lw": ("stroke_width",),
+    "linestyle": ("dash",),
+    "ls": ("dash",),
+    "marker": ("symbol", "markers"),
+    "markersize": ("radius", "size"),
+    "ms": ("radius", "size"),
+    "c": ("color", "stroke", "fill"),
+    "edgecolor": ("stroke",),
+    "facecolor": ("fill",),
+    "label": ("name", "title"),
+    "cmap": ("colors",),
+    "vmin": ("color_domain",),
+    "vmax": ("color_domain",),
+    "color": ("series", "stroke", "fill"),
+    "colour": ("color", "series", "stroke", "fill"),
+    "hue": ("series",),
+    "hue_order": ("series_order",),
+    "row": ("facet_row",),
+    "col": ("facet_column",),
+    "facet_col": ("facet_column",),
+    "col_wrap": ("facet_columns",),
+    "facet_col_wrap": ("facet_columns",),
+    "template": ("theme",),
+    "labels": ("x_axis", "y_axis"),
+    # Seaborn's statistical options herceg names as its marks do.
+    "weights": ("weight",),
+    "stat": ("normalize",),
+    "whis": ("whiskers",),
+    "showfliers": ("outliers",),
+    "k_depth": ("depth",),
+    "outlier_prop": ("outlier_proportion",),
+    "fill": ("filled",),
+    "err_style": ("error_style",),
+    "kde_kws": ("kde_options",),
+    "gridsize": ("grid_size",),
+    "smooth": ("curve",),
+    "points": ("markers",),
+    "dots": ("markers",),
+    "width": ("stroke_width",),
+    "hole": ("inner_radius",),
+    "radius": ("inner_radius",),
+    "horizontal": ("orient",),
+    "orientation": ("orient",),
+    "stacked": ("stack",),
+    "x_axis": ("x",),
+    "y_axis": ("y",),
+    "y2": ("y_right",),
+    "subtitle": ("title",),
+    "dark": ("theme",),
+    "colors": ("theme",),
+    "position": ("place",),
+    "rotation": ("labels",),
+    "overlap": ("labels",),
+}
+
+_TICK_LABELS = "write hg.Chart(guides=[hg.axis({scale}, labels=hg.TickLabels(rotation=-45))])"
+
+#: What to write for names other libraries give an axis' settings.
+_ON_AXES = {
+    "label": 'write title="Text"',
+    "min": "write both ends, domain=(0, 100), or zero=True to start at 0",
+    "max": "write both ends, domain=(0, 100)",
+    "begin_at_zero": "write zero=True",
+    "tick_format": 'write format=hg.Format(number=",.0f")',
+    "tickformat": 'write format=hg.Format(number=",.0f")',
+    "labels": _TICK_LABELS,
+    "rotation": _TICK_LABELS,
+    "overlap": _TICK_LABELS.replace("rotation=-45", 'overlap="hide"'),
+    "reverse": "write domain with its ends the other way round, (100, 0)",
+}
+
+#: What to do for names other libraries give what no option does.
+_NO_OPTION = {
+    "map": 'a scale of categories takes one, hg.OrdinalScale(map={"A": "#0072b2"})',
+    "options": "give what it holds as arguments of their own",
+    "on_click": "listen on the chart shown, hg.live(chart).on_click(listener)",
+    "sort": 'sort the rows given, with x=hg.AxisOptions(order="rows") on the chart',
+}
+
+
+def correction(name: object, known: Collection[str], scale: str | None = None) -> str | None:
+    """What to do about an option ``name`` that is not one of `known`: what
+    another library's name is here (on an axis of `scale`, where that is
+    known), or the option it is close to; None
+    where herceg cannot say, as for a dict's key that is no text."""
+    if not isinstance(name, str):
+        return None
+    if name in _ON_AXES and "domain" in known and "ticks" in known:
+        written = _ON_AXES[name]
+        # A 3D chart's z has no guide.
+        if scale == "z" and "{scale}" in written:
+            return None
+        # One of `y_axes` is known here by its index alone.
+        named = scale and not scale.endswith("]")
+        return written.replace("{scale}", shown(scale) if named else "scale")
+    suggested = [option for option in _ELSEWHERE.get(name, ()) if option in known]
+    if name in ("markersize", "ms") and "radius" in suggested:
+        suggested = ["radius"]
+    # A known foreign option with no equivalent must not get an unrelated fuzzy match.
+    if name not in _ELSEWHERE:
+        suggested += difflib.get_close_matches(name, sorted(known), n=1, cutoff=0.7)
+    if suggested:
+        return f"did you mean {' or '.join(repr(option) for option in suggested)}?"
+    return _NO_OPTION.get(name)
+
+
 def unknown_option(owner: str, name: str, known: Collection[str]) -> UnknownOption:
-    """``owner`` given ``name``, which it does not take: with the option most like it."""
-    close = difflib.get_close_matches(name, sorted(known), n=1, cutoff=0.7)
-    hint = (
-        f"did you mean {close[0]!r}?"
-        if close
-        else f"see help(herceg.{owner}) for the options it takes"
-    )
+    """``owner`` given ``name``, which it does not take: with what to do instead."""
+    hint = correction(name, known) or f"see help(herceg.{owner}) for the options it takes"
     return UnknownOption(f"{owner} {name}: no such option; {hint}")
+
+
+def unknown_key(key: object, known: Collection[str], role: Role | str = "") -> str:
+    """Why a dict of options, at `role`, is refused whose ``key`` is not one of `known`."""
+    hint = correction(key, known, str(role).rpartition(" ")[2]) or f"name one of {listed(known)}"
+    return f"unknown key {shown(key)}; {hint}"
 
 
 @dataclass(frozen=True)
@@ -311,6 +423,18 @@ def refuses(cls: _C) -> _C:
     spelled = getattr(cls, "_spelled", ())
     owners = (cls.__name__, f"hg.{cls.__name__}", *spelled)
     names = {field.name for field in dataclasses.fields(cls)}
+    taken = {field.name for field in dataclasses.fields(cls) if field.init}
+    init = vars(cls)["__init__"]
+
+    # Python's own error would name `__init__`, and no option instead.
+    @functools.wraps(init)
+    def made(self: Any, *args: Any, **kwargs: Any) -> None:
+        for name in kwargs:
+            if name not in taken:
+                raise unknown_option(cls.__name__, name, taken)
+        init(self, *args, **kwargs)
+
+    type.__setattr__(cls, "__init__", made)
     # Hints are checked as the object is made, or else as a chart takes it.
     first = "__post_init__" if "__post_init__" in vars(cls) else "_spec"
 
@@ -949,13 +1073,32 @@ def _role(owner: str | Role) -> Role:
     return owner if isinstance(owner, Role) else Role(owner)
 
 
+_FORMAT = "an hg.Format"
+_NUMBER_PATTERN = re.compile(r"(\$?)([-+( ]?,?(?:\.\d+)?~?[defgs%]?)")
+
+
+def _format(pattern: str) -> str:
+    """A pattern given as text (d3-format's, strftime's) as the format it is here."""
+    number = _NUMBER_PATTERN.fullmatch(pattern)
+    if number and number[2]:
+        prefix = ', prefix="$"' if number[1] else ""
+        return f"hg.Format(number={shown(number[2])}{prefix})"
+    if re.search("%[a-zA-Z]", pattern):
+        return f"hg.Format(time={shown(pattern)})"
+    return (
+        'hg.Format(number=",.0f"), hg.Format(time="%b %Y"), or Intl options such as '
+        '{"style": "currency", "currency": "USD"}'
+    )
+
+
 def _refusal(at: Role, hint: Hint, given: Any) -> ChartError:
     if isinstance(given, Iterator):
         return at.error(
             f"expected {hint.expected()}; received an iterator, which checking would use up; "
             "give a list of its values"
         )
-    error = at.error(f"expected {hint.expected()}; received {shown(given)}")
+    write = f"; write {_format(given)}" if isinstance(given, str) and _FORMAT in hint.others else ""
+    error = at.error(f"expected {hint.expected()}; received {shown(given)}{write}")
     error.__cause__ = hint.unread(given)
     return error
 

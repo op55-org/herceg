@@ -700,7 +700,7 @@ describe("a remote grid's totals row", () => {
       'remote grid totals: Aggregate "x" needs a number or time field, not "host"',
     );
     expect(() => model(memory, { op: "count", as: "n" })).toThrow(
-      'remote grid totals: expected aggregates such as [{ op: "count", as: "n" }], or null for no totals row; received {"op":"count","as":"n"}',
+      "remote grid totals: expected null or a list; received an object",
     );
     expect(() => model(memory, [{ op: "sum", field: ["ms"], as: "x" }])).toThrow(
       'remote grid totals: Aggregate "x" needs a number or time field, not ["ms"]',

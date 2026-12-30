@@ -1841,11 +1841,11 @@
     },
     {
       "id": "intl-options",
-      "text": "Intl's options, which herceg hands to Intl as given: the schema takes the values their TypeScript types name, while Intl converts others (hour12 \"true\") and a format leaves out what it does not read (a date's options in a number's).",
+      "text": "Intl's options, which herceg hands to Intl as given: the schema takes the values their TypeScript types name, while herceg checks only their kind, and a format leaves out what it does not read (a date's options in a number's).",
       "places": [
-        ".*(format|Format)\\.(roundingIncrement|formatMatcher|hour12|timeZone|calendar|fractionalSecondDigits|localeMatcher|roundingPriority|trailingZeroDisplay|numberingSystem)"
+        ".*(format|Format)\\.(roundingIncrement|formatMatcher|timeZone|calendar|fractionalSecondDigits|localeMatcher|roundingPriority|trailingZeroDisplay|numberingSystem)"
       ],
-      "place": "chart: x.format.hour12",
+      "place": "chart: x.format.formatMatcher",
       "witness": {
         "data": {
           "data": {
@@ -1864,7 +1864,7 @@
         ],
         "x": {
           "format": {
-            "hour12": "true"
+            "formatMatcher": "zz"
           }
         }
       }
@@ -1964,8 +1964,10 @@
     },
     {
       "id": "named-scales",
-      "reason": "A named scale's options without the type it gives.",
-      "places": ["chart: scales\\.\\{\\}(\\.(nice|padding|tooltipFormat|zero|domain|order|scope))?"]
+      "reason": "A named scale's options without the type or the map it gives.",
+      "places": [
+        "chart: scales\\.\\{\\}(\\.(nice|padding|tooltipFormat|zero|domain(\\[\\]\\.(field|value))?|order|scope|unknown))?"
+      ]
     },
     {
       "id": "value-axes",

@@ -34,6 +34,8 @@ import type { CellLook } from "../grid/looks.ts";
 import type { GridModel } from "../grid/model.ts";
 import type { RemoteSelectionStore } from "../grid/remote-selection.ts";
 import type { RemoteSelection } from "../grid/remote-types.ts";
+import { GRID_NAMES } from "../options/grid-names.ts";
+import { refuseUnknown } from "../options/refuse.ts";
 import type { ThemeName, ThemeSpec } from "../spec/spec.ts";
 import { resolveTokens, themeReadsPage } from "../theme.ts";
 import {
@@ -661,6 +663,7 @@ export class Grid<S extends Schema = Schema, M extends BaseGridModel<S> = GridMo
 
   /** Takes `options`, checked first (`at` names them in messages): a refused one changes nothing. */
   #applyOptions(options: GridOptions<S, M>, at: string) {
+    refuseUnknown(at, options, GRID_NAMES);
     const { ariaLabel, ariaDescription, headerHeight = HEADER_HEIGHT, cells } = options;
     if (!(Number.isFinite(headerHeight) && headerHeight > 0))
       throw new RangeError(`A grid's headerHeight must be positive, not ${headerHeight}`);

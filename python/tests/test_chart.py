@@ -2725,6 +2725,59 @@ def test_layout_marks_tooltips_show_more_of_their_items_rows():
         hg.Chart(data).treemap(["host"], "p99", tooltip=hg.Tooltip(fields=["reqs"]))
 
 
+@pytest.mark.parametrize(
+    ("make", "message"),
+    [
+        (
+            lambda: hg.AxisOptions(label="T"),
+            'AxisOptions label: no such option; write title="Text"',
+        ),
+        (
+            lambda: hg.Chart(DATA, x={"min": 0}),
+            'Chart x: unknown key "min"; write both ends, domain=(0, 100), '
+            "or zero=True to start at 0",
+        ),
+        (
+            lambda: hg.AxisOptions(rotation=45),
+            "AxisOptions rotation: no such option; write "
+            "hg.Chart(guides=[hg.axis(scale, labels=hg.TickLabels(rotation=-45))])",
+        ),
+        (
+            lambda: hg.Chart(DATA, y={"overlap": "hide"}),
+            'Chart y: unknown key "overlap"; write '
+            'hg.Chart(guides=[hg.axis("y", labels=hg.TickLabels(overlap="hide"))])',
+        ),
+        (
+            lambda: hg.axis("x", rotation=45),
+            "axis rotation: no such option; did you mean 'labels'?",
+        ),
+        (
+            lambda: hg.LegendOptions(position="top"),
+            "LegendOptions position: no such option; did you mean 'place'?",
+        ),
+        (
+            lambda: hg.Chart(DATA).line("t", "p50", smooth=True),
+            "line smooth: no such option; did you mean 'curve'?",
+        ),
+        (lambda: hg.Chart(DATA, dark=True), "Chart dark: no such option; did you mean 'theme'?"),
+        (
+            lambda: hg.AxisOptions(format="$,.0f"),
+            'AxisOptions format: expected an hg.Format or a dict; received "$,.0f"; '
+            'write hg.Format(number=",.0f", prefix="$")',
+        ),
+        (
+            lambda: hg.AxisOptions(format="%b %Y"),
+            'AxisOptions format: expected an hg.Format or a dict; received "%b %Y"; '
+            'write hg.Format(time="%b %Y")',
+        ),
+    ],
+)
+def test_other_libraries_names_and_formats_are_answered_with_hercegs(make, message):
+    with pytest.raises((TypeError, hg.ChartError)) as error:
+        make()
+    assert str(error.value) == message
+
+
 def test_helpers_name_themselves_for_options_they_do_not_take():
     # Python's own error would name Chart.__init__, which helpers pass options to.
     with pytest.raises(TypeError, match=r"^line tittle: no such option; did you mean 'title'\?$"):

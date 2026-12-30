@@ -163,7 +163,7 @@ describe("renderToSVG sizing", () => {
 
   it("refuses fonts that were not prepared", () => {
     expect(() => renderToSVG({ ...sparkline, fonts: [] as never })).toThrow(
-      "renderToSVG fonts: expected prepared fonts; wrap the font sources in prepareFonts(...) from herceg/fonts",
+      "renderToSVG fonts: expected an object; received a list; write prepareFonts(...), from herceg/fonts",
     );
   });
 

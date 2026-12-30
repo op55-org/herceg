@@ -59,7 +59,7 @@ import { titleText } from "../model/titles.ts";
 import { verticalOf, viewKey, withY } from "../model/value-axes.ts";
 import { viewReport } from "../model/view-report.ts";
 import { CHART_NAMES } from "../options/names.ts";
-import { type ChartCheck, REFUSAL, refuseUnknown } from "../options/refuse.ts";
+import { type ChartCheck, REFUSAL, refuseMarks, refuseUnknown } from "../options/refuse.ts";
 import { encodeInPage, loadLarge, paintCanvas } from "../render/canvas.ts";
 import { EXPORT_FONTS, EXPORT_SCENE, type ExportsScene } from "../render/export-scene.ts";
 import { checkSizing, renderSvg, type SvgSizing } from "../render/svg.ts";
@@ -242,7 +242,8 @@ const lacksMessages = (options: object) =>
 /** Checks `options` with what is loaded of the full check; whether that was all of it. */
 function checkLoaded(options: object, whole?: object): boolean {
   checkFully?.("", options, REFUSAL, whole);
-  checkMessages?.("", options, REFUSAL);
+  // An export's, which checks the rest too, needs the options whole as well.
+  checkMessages?.("", options, REFUSAL, whole);
   return !!checkFully && !lacksMessages(options);
 }
 
@@ -772,8 +773,10 @@ export class MountedChart implements Chart, ExportsScene {
    * `#taken`), in order, each with the chart's options whole as they made
    * them, which it checks once it is here; and its loading.
    */
-  #unchecked: (readonly [options: object, whole: object | undefined])[] | undefined;
+  #unchecked: (readonly [options: object, whole: object])[] | undefined;
   #checking: Promise<void> | undefined;
+  /** What failed on options the full check may explain, told once it has them or cannot load. */
+  #unsaid: readonly [error: unknown, phase: ChartErrorPhase] | undefined;
 
   /**
    * Mounts a chart in `container`, or with `adopted`, takes over the element
@@ -794,7 +797,7 @@ export class MountedChart implements Chart, ExportsScene {
     const model = (config: ChartOptions) =>
       readPage(container, (page) => new ChartModel(config, page, compilers));
     try {
-      checked = this.#check(options);
+      checked = this.#check(options, options);
       this.#model = model(options);
     } catch (error) {
       // Options refused show where the chart goes, which an update may fix.
@@ -901,8 +904,9 @@ export class MountedChart implements Chart, ExportsScene {
       if (refused !== undefined) {
         if (options.errorMode === "throw") throw chartError(refused, "validate");
         this.#refusal = chartError(refused, "validate");
-        this.#fail(this.#refusal, "validate");
-      } else if (!checked) this.#taken(options);
+      }
+      if (!checked && !(refused instanceof ChartError)) this.#taken(options, options);
+      if (refused !== undefined) this.#failOn(refused, "validate");
       this.#cleanup.push(
         observeVisibility(this.root, (visible, print) => this.#setVisible(visible, print)),
       );
@@ -1009,7 +1013,7 @@ export class MountedChart implements Chart, ExportsScene {
     // refusal is told, as one the model makes is.
     let checked: boolean;
     try {
-      checked = this.#check(whole ?? options, state ? undefined : next);
+      checked = this.#check(whole ?? options, next);
     } catch (error) {
       this.#content++;
       return this.#decline(
@@ -1021,7 +1025,7 @@ export class MountedChart implements Chart, ExportsScene {
       // Kept with the others, as the options the chart was given last.
       this.#options = next as unknown as ChartOptions;
       // Taken before listeners hear of them: one may export.
-      if (!checked) this.#taken(options);
+      if (!checked) this.#taken(options, next);
       this.#state.options(options);
       return true;
     }
@@ -1048,7 +1052,7 @@ export class MountedChart implements Chart, ExportsScene {
     }
     // Refused options changed nothing, so only applied ones count.
     this.#revision++;
-    this.#refusal = undefined;
+    this.#refusal = this.#unsaid = undefined;
     this.#described = undefined;
     // Taken before listeners hear of them: one may export.
     if (!checked) this.#taken(whole ?? options, next);
@@ -1094,8 +1098,11 @@ export class MountedChart implements Chart, ExportsScene {
    * `whole` (the options whole, as they would be), once the full check has
    * loaded; whether it checked them so.
    */
-  #check(options: object, whole?: object): boolean {
-    if (!checkFully) refuseUnknown("", options, CHART_NAMES);
+  #check(options: object, whole: object): boolean {
+    if (!checkFully) {
+      refuseUnknown("", options, CHART_NAMES);
+      refuseMarks("", (whole as ChartOptions).marks);
+    }
     return checkLoaded(options, whole);
   }
 
@@ -1105,7 +1112,7 @@ export class MountedChart implements Chart, ExportsScene {
    * export a listener made brought it), else once it loads, which starts
    * loading now.
    */
-  #taken(options: object, whole?: object): void {
+  #taken(options: object, whole: object): void {
     this.#unchecked ??= [];
     this.#unchecked.push([options, whole]);
     this.#drainChecks();
@@ -1129,6 +1136,7 @@ export class MountedChart implements Chart, ExportsScene {
         // shown. What it took waits for the next try (an update's, or an
         // export's). Keep the queue: an export may already have drained it.
         this.#checking = undefined;
+        this.#tell();
         this.#report(chartError(error, "load"), "unready");
       },
     );
@@ -1164,9 +1172,11 @@ export class MountedChart implements Chart, ExportsScene {
       } catch (error) {
         // A verdict of its own, which what an update was refused for does not hide.
         this.#content++;
+        this.#unsaid = undefined;
         this.#refusal = chartError(error, "validate");
         this.#fail(this.#refusal, "validate");
       }
+    this.#tell();
     this.#ready();
   }
 
@@ -2146,10 +2156,29 @@ export class MountedChart implements Chart, ExportsScene {
       if (rethrow && unpainted) throw unpainted;
     } catch (error) {
       if (rethrow && this.#options.errorMode === "throw") throw chartError(error, "render");
-      this.#fail(error, "render");
+      this.#failOn(error, "render");
       return;
     }
     this.#finishFrame(drawn, then);
+  }
+
+  /**
+   * Fails on `error`, met with the options the chart took: once the full
+   * check has them, where it is loading, since its refusal says better what
+   * is wrong with them, and one mistake is told once.
+   */
+  #failOn(error: unknown, phase: ChartErrorPhase): void {
+    if (this.#unchecked && this.#checking && phase !== "load" && !(error instanceof ChartError)) {
+      this.#failing ||= phase === "render";
+      this.#unsaid = [error, phase];
+    } else this.#fail(error, phase);
+  }
+
+  /** Tells what `#failOn` held, which the full check explains no better. */
+  #tell(): void {
+    const [error, phase] = this.#unsaid ?? [];
+    this.#unsaid = undefined;
+    if (phase) this.#fail(this.#refusal ?? this.#compileFailure ?? error, phase);
   }
 
   /**
@@ -2308,6 +2337,7 @@ export class MountedChart implements Chart, ExportsScene {
       this.#reportedFailure = lacking ? null : (reported ?? -1);
       this.#drawn = true;
       this.#failing = false;
+      this.#unsaid = undefined;
       this.#ready();
       // What showed it could not draw goes.
       if (this.#failure) {
@@ -2670,7 +2700,7 @@ export class MountedChart implements Chart, ExportsScene {
         this.#compileFailure = chartError(error, phase);
         // Before it is told of, as who hears may update the chart.
         if (phase === "load") this.#askAgain();
-        this.#fail(this.#compileFailure, phase);
+        this.#failOn(error, phase);
       }
       throw error;
     };
@@ -3423,7 +3453,7 @@ export class MountedChart implements Chart, ExportsScene {
       // Options it refuses (their bindings) are the chart's: it draws none of them.
       this.#stopHolding();
       this.#refusal = chartError(error, "validate");
-      this.#fail(this.#refusal, "validate");
+      this.#failOn(error, "validate");
       throw error;
     }
     this.#controller = controller;

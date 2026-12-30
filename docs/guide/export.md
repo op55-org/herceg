@@ -739,7 +739,7 @@ The schema is stricter than `validateSpec` in five places, where it
 refuses what the engine takes:
 
 - A 2D histogram's axis: its type has none, and validateSpec takes "left", where it draws anyway.
-- Intl's options, which herceg hands to Intl as given: the schema takes the values their TypeScript types name, while Intl converts others (hour12 "true") and a format leaves out what it does not read (a date's options in a number's).
+- Intl's options, which herceg hands to Intl as given: the schema takes the values their TypeScript types name, while herceg checks only their kind, and a format leaves out what it does not read (a date's options in a number's).
 - A 3D mark's zIndex of 0, the default, which its type leaves out and validateSpec takes.
 - An expression's operators, which herceg checks as it draws: where a mark does not read the option holding the expression (a region's encode.color beside its fill), it takes an operator the schema does not name. Static exports also leave the where expressions of clickable rules to the interactive chart.
 

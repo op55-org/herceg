@@ -220,11 +220,11 @@ describe("legend rooms", () => {
     ] as const) {
       refused({ legend: { room: room as never } }, `chart legend.${expected} ${received}`);
       refused(
-        { guides: [legend({ room: room as never })] },
+        { guides: [{ type: "legend", room: room as never }] },
         `chart guides[0].${expected} ${received}`,
       );
       refused(
-        { guides: [legend({ show: false, room: room as never })] },
+        { guides: [{ type: "legend", show: false, room: room as never }] },
         `chart guides[0].${expected} ${received}`,
       );
       refused({ x: { room: room as never } }, `chart x.${expected} ${received}`);

@@ -1,8 +1,9 @@
 // Writes the options each public function of herceg takes, from the
 // TypeScript types of its parameters, so that the functions refuse options
 // they do not know with no list kept by hand: packages/herceg/src/options/
-// names.ts, the names of each function's options, which the functions
-// check at once (options/refuse.ts), and keys.ts, what those options hold
+// names.ts, the names of each function's options and the kinds of values
+// they take, which the functions check at once (options/refuse.ts),
+// grid-names.ts, the same of grids' and their columns', and keys.ts, what those options hold
 // at every depth, which charts check once their full check loads and
 // static exports check at once (options/check.ts).
 //
@@ -37,6 +38,7 @@ import { root } from "./contracts/source.mjs";
 
 export const KEYS_PATH = join(root, "packages/herceg/src/options/keys.ts");
 export const NAMES_PATH = join(root, "packages/herceg/src/options/names.ts");
+export const GRID_NAMES_PATH = join(root, "packages/herceg/src/options/grid-names.ts");
 
 /** Functions whose options are not a mark's, by name: where their options' type is declared. */
 const NAMED = [
@@ -44,8 +46,24 @@ const NAMED = [
   { constant: "PDF_KEYS", file: "pdf.ts", type: "PdfExportOptions" },
   { constant: "SNAPSHOT_KEYS", file: "render/snapshot.ts", type: "SnapshotOptions" },
 ];
+/** Grids' options and their columns', whose names and kinds alone are written (GRID_NAMES_PATH). */
+const GRID = [
+  { constant: "GRID_NAMES", file: "dom/grid.ts", type: "GridOptions" },
+  { constant: "GRID_COLUMN_NAMES", file: "grid/columns.ts", type: "GridColumn" },
+  { constant: "GRID_MODEL_NAMES", file: "grid/model.ts", type: "GridModelOptions" },
+  { constant: "PIVOT_MODEL_NAMES", file: "grid/pivot.ts", type: "PivotGridModelOptions" },
+  {
+    constant: "REMOTE_MODEL_NAMES",
+    file: "grid/remote-model-types.ts",
+    type: "RemoteGridModelOptions",
+  },
+  { constant: "REMOTE_PIVOT_NAMES", file: "grid/remote-pivot.ts", type: "RemotePivotModelOptions" },
+];
 /** Guide functions, whose options are their only parameter. */
 const GUIDES = ["axis", "legend", "colorbar"];
+
+/** The kinds of values options take, in the order they are written (see `Describer.kinds`). */
+const KINDS = ["s", "n", "b", "z", "o", "f", "l"];
 
 /** A constant's name for a TypeScript name: AxisOptions as AXIS_OPTIONS. */
 export const constantOf = (name) =>
@@ -60,7 +78,7 @@ export const constantOf = (name) =>
  * `{ nodes, exports }`, `nodes` the descriptions written (each `{ name,
  * options: { option: node index or 0 }, forms?, each?, kind? }`) in an
  * order where each comes after those it holds, `exports` the functions'
- * (`{ constant, node }`).
+ * (`{ constant, node }`), and `grids` grids' (`{ constant, options, kinds }`).
  */
 export function describeOptions(directory = join(root, "packages/herceg")) {
   const api = new API({ cwd: directory });
@@ -131,7 +149,11 @@ class Describer {
         for (const value of Object.keys(node.tag.by))
           node.tag.by[value] = resolved(node.tag.by[value]);
     }
-    return { nodes: this.nodes, exports };
+    const grids = GRID.map(({ constant, file, type }) => ({
+      constant,
+      ...this.settings([this.declared(file, type)]),
+    }));
+    return { nodes: this.nodes, exports, grids };
   }
 
   declared(file, name) {
@@ -252,6 +274,61 @@ class Describer {
   }
 
   /**
+   * The kinds of values `types` take, as options/kinds.ts reads them: "s"
+   * text, "n" numbers, "b" true and false, "z" null, "f" functions, "o"
+   * objects, and "l" lists, after which come the kinds of their items; ""
+   * for values, or items, of any kind.
+   */
+  kinds(types, depth = 0) {
+    const found = new Set();
+    const items = [];
+    for (const type of types) this.addKinds(type, found, items, new Set());
+    if (found.has("any")) return "";
+    const listed = items.length > 0 && depth < 2 ? this.kinds(items, depth + 1) : "";
+    return `${KINDS.filter((kind) => found.has(kind)).join("")}${found.has("l") ? listed : ""}`;
+  }
+
+  /** Adds the kinds of values `type` takes to `found`, the types of its lists' items to `items`. */
+  addKinds(type, found, items, seen) {
+    const { checker } = this;
+    if (seen.has(type.id)) return;
+    seen.add(type.id);
+    const { flags } = type;
+    const each = (parts) => {
+      for (const part of parts) this.addKinds(part, found, items, seen);
+    };
+    if (flags & (TypeFlags.Undefined | TypeFlags.Void | TypeFlags.Never)) return;
+    if (flags & (TypeFlags.String | TypeFlags.StringLiteral | TypeFlags.TemplateLiteral))
+      found.add("s");
+    else if (flags & (TypeFlags.Number | TypeFlags.NumberLiteral)) found.add("n");
+    else if (flags & (TypeFlags.Boolean | TypeFlags.BooleanLiteral)) found.add("b");
+    else if (flags & TypeFlags.Null) found.add("z");
+    else if (flags & TypeFlags.Union) each(type.getTypes());
+    else if (flags & TypeFlags.Conditional) each([type.getTrueType(), type.getFalseType()]);
+    else if (flags & TypeFlags.Intersection) {
+      // Text with a brand of its own (`string & {}`) is text; objects joined, an object.
+      const text = type.getTypes().filter((part) => !(part.flags & TypeFlags.Object));
+      each(text.length > 0 ? text : [type.getTypes()[0]]);
+    } else if (flags & TypeFlags.Object) {
+      if (checker.isArrayType(type) || checker.isTupleType(type)) {
+        found.add("l");
+        items.push(...checker.getTypeArguments(type));
+      } else if (checker.getSignaturesOfType(type, SignatureKind.Call).length > 0) found.add("f");
+      else found.add("o");
+    } else {
+      // Of a table's schema: a field's name, whose constraint is any key, or what any schema has there.
+      const constraint = checker.getBaseConstraintOfType(type);
+      if (
+        constraint &&
+        alternativeTypes(constraint).some((part) => part.flags & TypeFlags.ESSymbol)
+      )
+        found.add("s");
+      else if (constraint && constraint !== type) each([constraint]);
+      else found.add("any");
+    }
+  }
+
+  /**
    * The settings values of `types` hold (`{ options, forms?, each?,
    * items?, name? }`), or 0 where they hold none. Beside a record, a
    * plain object is the record: other objects there are built by
@@ -271,7 +348,8 @@ class Describer {
       const listed = items.length > 0 ? this.described(items, defined) : 0;
       // A record of values that hold no settings takes anything by any name.
       if (each === 0 && listed === 0) return 0;
-      return { each, items: listed || undefined, name: this.nameOf(defined, []) };
+      const kinds = { each: this.kinds(records) };
+      return { each, items: listed || undefined, kinds, name: this.nameOf(defined, []) };
     }
     const all = [...forms, ...items];
     return all.length === 0 ? 0 : this.described(all, defined);
@@ -413,15 +491,18 @@ class Describer {
       for (const [option, types] of form)
         values.set(option, [...(values.get(option) ?? []), ...types]);
     const held = {};
-    for (const option of [...values.keys()].sort())
+    const kinds = {};
+    for (const option of [...values.keys()].sort()) {
       held[option] = this.settings(values.get(option));
+      kinds[option] = this.kinds(values.get(option));
+    }
     // Options some forms take but not all: each form's own.
     const shared = [...values.keys()].filter((option) => kept.every((form) => form.has(option)));
     const own =
       kept.length > 1
         ? kept.map((form) => [...form.keys()].filter((option) => !shared.includes(option)).sort())
         : undefined;
-    return { options: held, forms: own };
+    return { options: held, kinds, forms: own };
   }
 
   /** Writes a description, and those it holds, once each by content; its index. */
@@ -443,7 +524,8 @@ class Describer {
         ]),
       ),
     };
-    const node = { options, forms, each: each || undefined, items: items || undefined, tag };
+    const { kinds = {} } = described;
+    const node = { options, kinds, forms, each: each || undefined, items: items || undefined, tag };
     const content = JSON.stringify(node);
     let at = this.byContent.get(content);
     if (at === undefined) {
@@ -466,26 +548,54 @@ class Describer {
 
 /**
  * The modules' sources, as the files hold them (formatted as Biome formats
- * them): `names`, each function's option names (NAMES_PATH), and `keys`,
- * what each takes at every depth (KEYS_PATH).
+ * them): `names`, each function's option names (NAMES_PATH), `gridNames`,
+ * grids' (GRID_NAMES_PATH), and `keys`, what each takes at every depth
+ * (KEYS_PATH).
  */
 export function optionLists(directory) {
-  const { nodes, exports } = describeOptions(directory);
-  return { names: namesText(nodes, exports), keys: keysText(nodes, exports) };
+  const { nodes, exports, grids } = describeOptions(directory);
+  return {
+    names: namesText(nodes, exports),
+    gridNames: gridNamesText(grids),
+    keys: keysText(nodes, exports),
+  };
 }
+
+/** Option names with their kinds, as refuse.ts `Names` holds them: of a list, that it is one (keys.ts says of what). */
+const namesOf = ({ options, kinds }) =>
+  JSON.stringify(
+    ` ${Object.keys(options)
+      .sort()
+      .map((option) => `${option}:${kinds[option].replace(/l.*/, "l")}`)
+      .join(" ")} `,
+  );
 
 /** Each function's option names, those of every form, and whose options they are. */
 function namesText(nodes, exports) {
-  const lines = exports.map(({ constant, node, kind }) => {
-    const options = node === 0 ? [] : Object.keys(nodes[node - 1].options);
-    const names = JSON.stringify(` ${options.sort().join(" ")} `);
-    const name = constant.replace(/_KEYS$/, "_NAMES");
-    return `export const ${name}: Names = [${kind ? `${names}, ${JSON.stringify(kind)}` : names}];`;
-  });
-  return formatted(NAMES_PATH, [
+  return listText(
+    NAMES_PATH,
+    exports.map(({ constant, node, kind }) => {
+      const names = namesOf(node === 0 ? { options: {}, kinds: {} } : nodes[node - 1]);
+      const name = constant.replace(/_KEYS$/, "_NAMES");
+      return `export const ${name}: Names = [${kind ? `${names}, ${JSON.stringify(kind)}` : names}];`;
+    }),
+  );
+}
+
+/** Grids' option names. */
+const gridNamesText = (grids) =>
+  listText(
+    GRID_NAMES_PATH,
+    grids.map((grid) => `export const ${grid.constant}: Names = [${namesOf(grid)}];`),
+  );
+
+/** The module at `path` of the names `lines` declare. */
+function listText(path, lines) {
+  return formatted(path, [
     "// Generated by scripts/generate-option-keys.mjs from the types of herceg's",
     "// public functions' options; do not edit: `npm run option-keys` writes it.",
-    "// The names of the options each function takes (see refuse.ts `Names`).",
+    "// The names of the options each function takes, each with the kinds of",
+    "// values it takes (see refuse.ts `Names`, kinds.ts).",
     "",
     'import type { Names } from "./refuse.ts";',
     "",
@@ -511,23 +621,24 @@ function keysText(nodes, exports) {
     const at = i + 1;
     let value;
     if (node.each !== undefined || node.items !== undefined)
-      value = `record(${[node.each ? constant(node.each) : "undefined", ...(node.items ? [constant(node.items)] : [])].join(", ")})`;
+      value = `record(${[JSON.stringify(node.kinds.each), node.each ? constant(node.each) : "undefined", ...(node.items ? [constant(node.items)] : [])].join(", ")})`;
     else {
       // Names every form takes, then each form's own, "|" between them;
-      // those holding settings starred, their settings given in that order.
+      // each where first written with the kinds of values it takes, those
+      // holding settings starred, their settings given in that order.
       const own = new Set(node.forms?.flatMap((form) => form.split(" ")));
       const common = Object.keys(node.options).filter((option) => !own.has(option));
       const held = [];
-      const starred = new Set();
+      const written = new Set();
       const spec = [common, ...(node.forms ?? []).map((form) => form.split(" "))]
         .map((names) =>
           names
             .map((name) => {
+              if (written.has(name)) return name;
+              written.add(name);
               const of = node.options[name];
-              if (!of || starred.has(name)) return name;
-              starred.add(name);
-              held.push(constant(of));
-              return `${name}*`;
+              if (of) held.push(constant(of));
+              return `${name}${of ? "*" : ""}${node.kinds[name] && `:${node.kinds[name]}`}`;
             })
             .join(" "),
         )
@@ -583,6 +694,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   let stale = false;
   for (const [path, text] of [
     [NAMES_PATH, lists.names],
+    [GRID_NAMES_PATH, lists.gridNames],
     [KEYS_PATH, lists.keys],
   ]) {
     const shown = relative(root, path);

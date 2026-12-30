@@ -287,7 +287,8 @@ export type TooltipWriters = (
  * Refuses fields a mark's tooltip shows, and fields its content's and
  * heading's parts read, that its table does not have, naming them as
  * `mark` does, in its `option`. Parts and totals the mark does not take are refused by
- * its types and by the spec validator.
+ * its types and by the spec validator; a list given as anything else, and
+ * null in one, by the full check of the chart's options.
  */
 export function checkTooltip(
   table: Table | undefined,
@@ -295,18 +296,19 @@ export function checkTooltip(
   mark: string,
   option = "tooltip",
 ): void {
-  tooltip?.fields?.forEach((entry, i) => {
-    requireField(
-      table!,
-      typeof entry === "string" ? entry : entry.field,
-      ANY_KIND,
-      `${mark} ${option}.fields[${i}]`,
-    );
+  tooltip?.fields?.forEach?.((entry, i) => {
+    if (entry)
+      requireField(
+        table!,
+        typeof entry === "string" ? entry : entry.field,
+        ANY_KIND,
+        `${mark} ${option}.fields[${i}]`,
+      );
   });
   for (const list of ["content", "heading"] as const)
-    tooltip?.[list]?.forEach((part, i) => {
+    tooltip?.[list]?.forEach?.((part, i) => {
       // Literal text reads no field.
-      const { field, label } = part as { field?: string; label?: string };
+      const { field, label } = (part ?? {}) as { field?: string; label?: string };
       const read = field ?? label;
       if (read !== undefined)
         requireField(

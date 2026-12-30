@@ -63,21 +63,25 @@ const refusal = (type: string, value: unknown) =>
       }
     : {
         code: "invalid-option",
-        message: `${type} axis: unknown value ${typeof value === "string" ? JSON.stringify(value) : String(value)}; use "left" or "right"`,
+        message: `${type} axis: ${typeof value === "string" ? 'unknown value ""; use "left" or "right"' : `expected text; received ${value}`}`,
       };
 
 contractTest("mark.axis.unknown.options", () => {
   // Keep this exhaustive when another builder starts taking axis.
   const accepting = Object.entries(names)
-    .filter(([, [keys]]) => keys.includes(" axis "))
+    .filter(([, [keys]]) => keys.includes(" axis:"))
     .map(([name]) => name.replace(/_NAMES$/, "").toLowerCase())
     .sort();
   expect(accepting).toEqual(Object.keys(cases).sort());
   for (const type of Object.keys(cases) as (keyof typeof cases)[])
     for (const value of ["right2", "", null, 2, false, NaN, Infinity]) {
-      const mark = make(type, value);
+      // Text naming no axis waits for the chart, which knows its axes; each chart given the mark refuses it.
+      const mark = typeof value === "string" ? make(type, value) : undefined;
       for (let attempt = 0; attempt < 2; attempt++)
-        expect(() => hg.renderToSVG({ ...size, marks: [mark] }), type).toThrow(
+        expect(
+          () => (mark ? hg.renderToSVG({ ...size, marks: [mark] }) : make(type, value)),
+          type,
+        ).toThrow(
           expect.objectContaining({
             ...refusal(type, value),
             phase: "validate",

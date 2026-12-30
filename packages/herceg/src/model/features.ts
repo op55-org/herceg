@@ -582,7 +582,10 @@ export function asksFeatures(
       (key) =>
         (spec as Record<string, unknown>)[key] !== undefined &&
         // Colors by a part of the series' pairs are the chart model's.
-        !(key === "encode" && Object.values(encode!).every((c) => c && "seriesPart" in c)),
+        !(
+          key === "encode" &&
+          Object.values(encode!).every((c) => c && typeof c === "object" && "seriesPart" in c)
+        ),
     ) ||
     (color !== undefined &&
       (color !== series

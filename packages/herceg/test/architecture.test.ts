@@ -19,6 +19,7 @@ const CORE = [
   "lod",
   "marks",
   "model",
+  "options",
   "scene",
   "spec",
   "three",
@@ -99,6 +100,8 @@ describe("architecture", () => {
       "misfit.ts",
       "mark-axis.ts",
       "axis-type.ts",
+      "elsewhere.ts",
+      "format-here.ts",
     ].map((file) => join(SRC, "options", file));
     for (const file of own)
       for (const [, path] of readFileSync(file, "utf8").matchAll(
@@ -110,7 +113,9 @@ describe("architecture", () => {
   // The display code loads only for charts that give fields or name series
   // by parts: the compilers take it from the chart, importing only its
   // types, and it imports only types from the chart's and the compilers'
-  // modules but their formats and keys' layout. The tooltip content checks
+  // modules but their formats and keys' layout, and what to write for a
+  // format given as text, which the full check of options, as late, says
+  // too. The tooltip content checks
   // its fields' formats with the Intl option lists alone, so it brings none
   // of it.
   it("the display code is a chunk of its own, which the compilers import only types of", () => {
@@ -123,7 +128,9 @@ describe("architecture", () => {
       for (const path of runtime(file))
         expect(
           displays.includes(path) ||
-            [...FORMATS, KEYS, COLOR_NAMES].some((one) => path === join(SRC, one)),
+            [...FORMATS, KEYS, COLOR_NAMES, "options/format-here.ts"].some(
+              (one) => path === join(SRC, one),
+            ),
           `${file} imports ${path}`,
         ).toBe(true);
     for (const file of [

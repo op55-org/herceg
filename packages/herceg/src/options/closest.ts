@@ -1,5 +1,6 @@
-// The name a misspelling likely means, for messages refusing a name: an
-// option a function does not take, a property the spec format does not have.
+// The name a misspelling, or another library's name, likely means, for
+// messages refusing a name: an option a function does not take, a property
+// the spec format does not have.
 
 /**
  * The known name a misspelling most likely means, the first of the
@@ -19,6 +20,19 @@ export function closest(name: string, known: Iterable<string>): string | undefin
     }
   }
   return best;
+}
+
+/**
+ * Options as other libraries name them, each with Herceg's name. Those of
+ * axes' settings, which take more to say, are in elsewhere.ts.
+ */
+const ELSEWHERE =
+  " smooth:curve points:markers dots:markers hole:innerRadius radius:innerRadius horizontal:orient orientation:orient stacked:stack width:strokeWidth y2:yRight xAxis:x yAxis:y subtitle:title dark:theme colors:theme data:marks series:marks label:title position:place rotation:labels overlap:labels ";
+
+/** The option of `known` a name given likely means: another library's name of it, else the closest. */
+export function likely(name: string, known: readonly string[]): string | undefined {
+  const here = ELSEWHERE.split(` ${name}:`)[1]?.split(" ")[0];
+  return here && known.includes(here) ? here : closest(name, known);
 }
 
 /** A name as names are compared: lowercase, without dashes and underscores. */

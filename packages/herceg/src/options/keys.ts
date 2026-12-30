@@ -3,60 +3,60 @@
 
 import { type Keys, keys, record, tagged } from "./misfit.ts";
 
-const _FISCAL_SPEC: Keys = /* @__PURE__ */ keys("name start");
+const _FISCAL_SPEC: Keys = /* @__PURE__ */ keys("name:s start:n");
 const _FORMAT: Keys = /* @__PURE__ */ keys(
-  "|binary decimals|decimals duration maxUnits|number prefix suffix|decimals si|fiscal* time|calendar dateStyle day dayPeriod era formatMatcher fractionalSecondDigits hour hour12 hourCycle localeMatcher minute month numberingSystem second timeStyle timeZone timeZoneName weekday year|compactDisplay currency currencyDisplay currencySign localeMatcher maximumFractionDigits maximumSignificantDigits minimumFractionDigits minimumIntegerDigits minimumSignificantDigits notation numberingSystem roundingIncrement roundingMode roundingPriority signDisplay style trailingZeroDisplay unit unitDisplay useGrouping",
+  "|binary:s decimals:n|decimals duration:s maxUnits:n|number:s prefix:s suffix:s|decimals si:s|fiscal*:o time:s|calendar:s dateStyle:s day:s dayPeriod:s era:s formatMatcher:s fractionalSecondDigits:n hour:s hour12:b hourCycle:s localeMatcher:s minute:s month:s numberingSystem:s second:s timeStyle:s timeZone:s timeZoneName:s weekday:s year:s|compactDisplay:s currency:s currencyDisplay:s currencySign:s localeMatcher maximumFractionDigits:n maximumSignificantDigits:n minimumFractionDigits:n minimumIntegerDigits:n minimumSignificantDigits:n notation:s numberingSystem roundingIncrement:n roundingMode:s roundingPriority:s signDisplay:s style:s trailingZeroDisplay:s unit:s unitDisplay:s useGrouping:sb",
   _FISCAL_SPEC,
 );
-const _GRID_LINES_SPEC: Keys = /* @__PURE__ */ keys("zIndex");
-const _AXIS_LABELS_ROTATION: Keys = /* @__PURE__ */ keys("candidates");
+const _GRID_LINES_SPEC: Keys = /* @__PURE__ */ keys("zIndex:n");
+const _AXIS_LABELS_ROTATION: Keys = /* @__PURE__ */ keys("candidates:ln");
 const _AXIS_LABELS_SPEC: Keys = /* @__PURE__ */ keys(
-  "context duplicates ends gap inside overlap priority rotation* row",
+  "context:b duplicates:s ends:s gap:n inside:b overlap:s priority:n rotation*:no row:n",
   _AXIS_LABELS_ROTATION,
 );
-const _STROKE_STYLE: Keys = /* @__PURE__ */ keys("dash opacity stroke strokeWidth");
-const _TEXT_BOX: Keys = /* @__PURE__ */ keys("fill radius stroke strokeWidth");
-const _HALO: Keys = /* @__PURE__ */ keys("color opacity width");
-const _INSETS: Keys = /* @__PURE__ */ keys("bottom left right top");
+const _STROKE_STYLE: Keys = /* @__PURE__ */ keys("dash:sln opacity:n stroke:s strokeWidth:n");
+const _TEXT_BOX: Keys = /* @__PURE__ */ keys("fill:s radius:n stroke:s strokeWidth:n");
+const _HALO: Keys = /* @__PURE__ */ keys("color:s opacity:n width:n");
+const _INSETS: Keys = /* @__PURE__ */ keys("bottom:n left:n right:n top:n");
 const _TEXT_STYLE: Keys = /* @__PURE__ */ keys(
-  "align background* color font fontSize fontStyle fontWeight halo* lineHeight opacity padding* verticalAlign",
+  "align:s background*:bo color:s font:s fontSize:n fontStyle:s fontWeight:n halo*:sbo lineHeight:n opacity:n padding*:no verticalAlign:s",
   _TEXT_BOX,
   _HALO,
   _INSETS,
 );
 const _AXIS_LAYERS_STYLE: Keys = /* @__PURE__ */ keys(
-  "tick* tickLabel*",
+  "tick*:o tickLabel*:o",
   _STROKE_STYLE,
   _TEXT_STYLE,
 );
-const _TICK_MARK_SPEC: Keys = /* @__PURE__ */ keys("direction length");
-const _AXIS_LAYERS_TICKS_EVERY: Keys = /* @__PURE__ */ keys("|step unit|milliseconds");
+const _TICK_MARK_SPEC: Keys = /* @__PURE__ */ keys("direction:s length:n");
+const _AXIS_LAYERS_TICKS_EVERY: Keys = /* @__PURE__ */ keys("|step:n unit:s|milliseconds:n");
 const _TICKS: Keys = /* @__PURE__ */ keys(
-  "|count finest|anchor every* fiscal*|values",
+  "|count:n finest:sn|anchor:n every*:sno fiscal*:o|values:lsno",
   _AXIS_LAYERS_TICKS_EVERY,
   _FISCAL_SPEC,
 );
 const _AXIS_LAYERS: Keys = /* @__PURE__ */ keys(
-  "format* id labels* style* tick* ticks*",
+  "format*:of id:s labels*:bo style*:o tick*:bo ticks*:nof",
   _FORMAT,
   _AXIS_LABELS_SPEC,
   _AXIS_LAYERS_STYLE,
   _TICK_MARK_SPEC,
   _TICKS,
 );
-const _AXIS_PLACE: Keys = /* @__PURE__ */ keys("side");
-const _ROOM: Keys = /* @__PURE__ */ keys("max min");
+const _AXIS_PLACE: Keys = /* @__PURE__ */ keys("side:s");
+const _ROOM: Keys = /* @__PURE__ */ keys("max:n min:n");
 const _AXIS_STYLES: Keys = /* @__PURE__ */ keys(
-  "axisLine* axisTitle* grid* tick* tickLabel*",
+  "axisLine*:o axisTitle*:o grid*:o tick*:o tickLabel*:o",
   _STROKE_STYLE,
   _TEXT_STYLE,
   _STROKE_STYLE,
   _STROKE_STYLE,
   _TEXT_STYLE,
 );
-const _AXIS_TITLE_SPEC: Keys = /* @__PURE__ */ keys("label");
+const _AXIS_TITLE_SPEC: Keys = /* @__PURE__ */ keys("label:s");
 export const AXIS_KEYS: Keys = /* @__PURE__ */ keys(
-  "format* grid* id labels* layers* line place* repeat room* scale show style* tick* ticks* title*",
+  "format*:of grid*:bo id:s labels*:bo layers*:lo line:b place*:o repeat:s room*:no scale:s show:b style*:o tick*:bo ticks*:nof title*:slso",
   _FORMAT,
   _GRID_LINES_SPEC,
   _AXIS_LABELS_SPEC,
@@ -69,28 +69,30 @@ export const AXIS_KEYS: Keys = /* @__PURE__ */ keys(
   _AXIS_TITLE_SPEC,
 );
 const _TICK_LABELS_SPEC: Keys = /* @__PURE__ */ keys(
-  "context duplicates gap inside overlap priority rotation* row",
+  "context:b duplicates:s gap:n inside:b overlap:s priority:n rotation*:no row:n",
   _AXIS_LABELS_ROTATION,
 );
 const _COLORBAR_LAYERS: Keys = /* @__PURE__ */ keys(
-  "format* id labels* style* tick* ticks*",
+  "format*:of id:s labels*:bo style*:o tick*:bo ticks*:nof",
   _FORMAT,
   _TICK_LABELS_SPEC,
   _AXIS_LAYERS_STYLE,
   _TICK_MARK_SPEC,
   _TICKS,
 );
-const _PLACE: Keys = /* @__PURE__ */ keys("panel scope|inset inside|align offset side");
-const _SCALE_REF: Keys = /* @__PURE__ */ keys("|channel mark|scale");
+const _PLACE: Keys = /* @__PURE__ */ keys(
+  "panel:s scope:s|inset:n inside:s|align:s offset:n side:s",
+);
+const _SCALE_REF: Keys = /* @__PURE__ */ keys("|channel:s mark:s|scale:s");
 const _COLORBAR_STYLE: Keys = /* @__PURE__ */ keys(
-  "legendTitle* tick* tickLabel*",
+  "legendTitle*:o tick*:o tickLabel*:o",
   _TEXT_STYLE,
   _STROKE_STYLE,
   _TEXT_STYLE,
 );
-const _LEGEND_TITLE_SPEC: Keys = /* @__PURE__ */ keys("style* text", _TEXT_STYLE);
+const _LEGEND_TITLE_SPEC: Keys = /* @__PURE__ */ keys("style*:o text:s", _TEXT_STYLE);
 export const COLORBAR_KEYS: Keys = /* @__PURE__ */ keys(
-  "format* id labels* layers* length place* scale* show style* thickness tick* ticks* title*",
+  "format*:of id:s labels*:bo layers*:lo length:n place*:o scale*:o show:b style*:o thickness:n tick*:bo ticks*:nof title*:so",
   _FORMAT,
   _TICK_LABELS_SPEC,
   _COLORBAR_LAYERS,
@@ -101,23 +103,23 @@ export const COLORBAR_KEYS: Keys = /* @__PURE__ */ keys(
   _TICKS,
   _LEGEND_TITLE_SPEC,
 );
-const _LEGEND_ENTRIES_SAMPLE: Keys = /* @__PURE__ */ keys("mark");
+const _LEGEND_ENTRIES_SAMPLE: Keys = /* @__PURE__ */ keys("mark:s");
 const _LEGEND_ENTRIES_SWATCH_COMPOSITE: Keys = /* @__PURE__ */ keys(
-  "parts* type",
+  "parts*:lo type:s",
   () => _SWATCH_SPEC,
 );
 const _LEGEND_ENTRIES_SWATCH_LINE: Keys = /* @__PURE__ */ keys(
-  "dash opacity stroke strokeWidth type",
+  "dash:sln opacity:n stroke:s strokeWidth:n type:s",
 );
-const _LEGEND_ENTRIES_SWATCH_RECT: Keys = /* @__PURE__ */ keys("fill opacity stroke type");
+const _LEGEND_ENTRIES_SWATCH_RECT: Keys = /* @__PURE__ */ keys("fill:s opacity:n stroke:s type:s");
 const _LEGEND_ENTRIES_SWATCH_SYMBOL: Keys = /* @__PURE__ */ keys(
-  "fill opacity size stroke symbol type",
+  "fill:s opacity:n size:n stroke:s symbol:s type:s",
 );
 const _SWATCH_SPEC: Keys = /* @__PURE__ */ tagged(
   "type",
   "composite line rect symbol",
   /* @__PURE__ */ keys(
-    "type|dash opacity stroke strokeWidth|fill opacity size stroke symbol|parts*",
+    "type:s|dash:sln opacity:n stroke:s strokeWidth:n|fill:s opacity size:n stroke symbol:s|parts*:lo",
     () => _SWATCH_SPEC,
   ),
   _LEGEND_ENTRIES_SWATCH_COMPOSITE,
@@ -125,25 +127,25 @@ const _SWATCH_SPEC: Keys = /* @__PURE__ */ tagged(
   _LEGEND_ENTRIES_SWATCH_RECT,
   _LEGEND_ENTRIES_SWATCH_SYMBOL,
 );
-const _SERIES_PAIR: Keys = /* @__PURE__ */ keys("field value");
+const _SERIES_PAIR: Keys = /* @__PURE__ */ keys("field:s value:sz");
 const _LEGEND_ENTRIES_TARGETS: Keys = /* @__PURE__ */ keys(
-  "values*|field mark|scale",
+  "values*:lszo|field:s mark:s|scale:s",
   _SERIES_PAIR,
 );
 const _LEGEND_ENTRY_SPEC: Keys = /* @__PURE__ */ keys(
-  "key label sample* swatch* targets*",
+  "key:s label:s sample*:o swatch*:o targets*:lo",
   _LEGEND_ENTRIES_SAMPLE,
   _SWATCH_SPEC,
   _LEGEND_ENTRIES_TARGETS,
 );
 const _LEGEND_STYLES: Keys = /* @__PURE__ */ keys(
-  "legendLabel* legendTitle* tickLabel*",
+  "legendLabel*:o legendTitle*:o tickLabel*:o",
   _TEXT_STYLE,
   _TEXT_STYLE,
   _TEXT_STYLE,
 );
 export const LEGEND_KEYS: Keys = /* @__PURE__ */ keys(
-  "action columns entries* exclude* id include* maxShare order panel place* room* rows show style* swatches title*",
+  "action:sb columns:n entries*:lo exclude*:lo id:s include*:lo maxShare:n order:s panel:s place*:o room*:no rows:n show:b style*:o swatches:s title*:so",
   _LEGEND_ENTRY_SPEC,
   _SCALE_REF,
   _SCALE_REF,
@@ -152,91 +154,104 @@ export const LEGEND_KEYS: Keys = /* @__PURE__ */ keys(
   _LEGEND_STYLES,
   _LEGEND_TITLE_SPEC,
 );
-const _AREA_CONTINUITY_BREAK_BY: Keys = /* @__PURE__ */ keys("field");
-const _AREA_CONTINUITY_MAX_GAP: Keys = /* @__PURE__ */ keys("milliseconds");
+const _AREA_CONTINUITY_BREAK_BY: Keys = /* @__PURE__ */ keys("field:s");
+const _AREA_CONTINUITY_MAX_GAP: Keys = /* @__PURE__ */ keys("milliseconds:n");
 const _CONTINUITY: Keys = /* @__PURE__ */ keys(
-  "breakBy* defined maxGap*",
+  "breakBy*:so defined:snbzolsnbzlsnbzl maxGap*:no",
   _AREA_CONTINUITY_BREAK_BY,
   _AREA_CONTINUITY_MAX_GAP,
 );
-const _DODGE: Keys = /* @__PURE__ */ keys("group");
-const _AREA_ENCODE_COLOR_CONDITION_WHEN: Keys = /* @__PURE__ */ keys("field|top|bottom");
+const _DODGE: Keys = /* @__PURE__ */ keys("group:s");
+const _AREA_ENCODE_COLOR_CONDITION_WHEN: Keys = /* @__PURE__ */ keys("field:s|top:n|bottom:n");
 const _AREA_ENCODE_COLOR_CONDITION: Keys = /* @__PURE__ */ keys(
-  "otherwise then when*",
+  "otherwise:s then:s when*:snbzolsnbzlsnbzl",
   _AREA_ENCODE_COLOR_CONDITION_WHEN,
 );
-const _IDENTITY_SCALE_SPEC: Keys = /* @__PURE__ */ keys("type");
+const _IDENTITY_SCALE_SPEC: Keys = /* @__PURE__ */ keys("type:s");
 const _AREA_ENCODE_COLOR: Keys = /* @__PURE__ */ keys(
-  "|seriesPart|field scale*|scale series|value|condition*",
+  "|seriesPart:s|field:s scale*:so|scale series:b|value:s|condition*:o",
   _IDENTITY_SCALE_SPEC,
   _AREA_ENCODE_COLOR_CONDITION,
 );
 const _COLOR_CHANNELS: Keys = /* @__PURE__ */ keys(
-  "|field scale*|scale series|value|condition*",
+  "|field:s scale*:so|scale series:b|value:s|condition*:o",
   _IDENTITY_SCALE_SPEC,
   _AREA_ENCODE_COLOR_CONDITION,
 );
+const _AREA_ENCODE_OPACITY_CONDITION: Keys = /* @__PURE__ */ keys(
+  "otherwise:n then:n when*:snbzolsnbzlsnbzl",
+  _AREA_ENCODE_COLOR_CONDITION_WHEN,
+);
+const _CHANNELS: Keys = /* @__PURE__ */ keys(
+  "|field:s scale*:so|scale series:b|value:n|condition*:o",
+  _IDENTITY_SCALE_SPEC,
+  _AREA_ENCODE_OPACITY_CONDITION,
+);
 const _SERIES_ENCODINGS: Keys = /* @__PURE__ */ keys(
-  "color* fill* opacity* stroke*",
+  "color*:olo fill*:olo opacity*:olo stroke*:olo",
   _AREA_ENCODE_COLOR,
   _COLOR_CHANNELS,
-  _COLOR_CHANNELS,
+  _CHANNELS,
   _COLOR_CHANNELS,
 );
-const _SERIES_NAME: Keys = /* @__PURE__ */ keys("|series|field|label|seriesPart");
-const _PART_STYLE: Keys = /* @__PURE__ */ keys("color fontSize fontStyle fontWeight opacity");
+const _SERIES_NAME: Keys = /* @__PURE__ */ keys("|series:b|field:s|label:s|seriesPart:s");
+const _PART_STYLE: Keys = /* @__PURE__ */ keys(
+  "color:s fontSize:n fontStyle:s fontWeight:n opacity:n",
+);
 const _AREA_LABELS_CONTENT: Keys = /* @__PURE__ */ keys(
-  "style*|field format*|series|format value|label",
+  "style*:o|field:s format*:o|series:b|format value:b|label:s",
   _PART_STYLE,
   _FORMAT,
 );
 const _TRACK_LABEL_PLACE_SPEC: Keys = /* @__PURE__ */ keys(
-  "attachment offset outside reserve room* side",
+  "attachment:s offset:n outside:b reserve:b room*:no side:s",
   _ROOM,
 );
 const _AREA_LABELS: Keys = /* @__PURE__ */ keys(
-  "at content* edge leader* overlap place* priority style*",
+  "at:s content*:lso edge:s leader*:bo overlap:s place*:o priority:n style*:o",
   _AREA_LABELS_CONTENT,
   _STROKE_STYLE,
   _TRACK_LABEL_PLACE_SPEC,
   _TEXT_STYLE,
 );
-const _PAIR_NAME_OF: Keys = /* @__PURE__ */ keys("field name value");
+const _PAIR_NAME_OF: Keys = /* @__PURE__ */ keys("field:s name:s value:sz");
 const _LOOK: Keys = /* @__PURE__ */ keys(
-  "dash fill fillOpacity opacity radius stroke strokeOpacity strokeWidth",
+  "dash:sln fill:s fillOpacity:n opacity:n radius:n stroke:s strokeOpacity:n strokeWidth:n",
 );
-const _STACK_SPEC: Keys = /* @__PURE__ */ keys("gaps groupBy offset order support");
-const _MARKER_STYLE: Keys = /* @__PURE__ */ keys("fill opacity radius stroke strokeWidth symbol");
+const _STACK_SPEC: Keys = /* @__PURE__ */ keys("gaps:s groupBy:s offset:s order:s support:s");
+const _MARKER_STYLE: Keys = /* @__PURE__ */ keys(
+  "fill:s opacity:n radius:n stroke:s strokeWidth:n symbol:s",
+);
 const _SERIES_STYLE: Keys = /* @__PURE__ */ keys(
-  "dash fill fillOpacity marker* opacity stroke strokeOpacity strokeWidth",
+  "dash:sln fill:s fillOpacity:n marker*:o opacity:n stroke:s strokeOpacity:n strokeWidth:n",
   _MARKER_STYLE,
 );
-const _AREA_STYLE_BY_MAP: Keys = /* @__PURE__ */ record(_SERIES_STYLE);
-const _STYLE_MAP: Keys = /* @__PURE__ */ keys("field map*", _AREA_STYLE_BY_MAP);
-const _AREA_STYLE: Keys = /* @__PURE__ */ keys("by* marker*", _STYLE_MAP, _MARKER_STYLE);
+const _AREA_STYLE_BY_MAP: Keys = /* @__PURE__ */ record("o", _SERIES_STYLE);
+const _STYLE_MAP: Keys = /* @__PURE__ */ keys("field:s map*:o", _AREA_STYLE_BY_MAP);
+const _AREA_STYLE: Keys = /* @__PURE__ */ keys("by*:o marker*:o", _STYLE_MAP, _MARKER_STYLE);
 const _FORMAT_FOR: Keys = /* @__PURE__ */ keys(
-  "|binary decimals|decimals duration maxUnits|number prefix suffix|decimals si|compactDisplay currency currencyDisplay currencySign localeMatcher maximumFractionDigits maximumSignificantDigits minimumFractionDigits minimumIntegerDigits minimumSignificantDigits notation numberingSystem roundingIncrement roundingMode roundingPriority signDisplay style trailingZeroDisplay unit unitDisplay useGrouping|fiscal* time|calendar dateStyle day dayPeriod era formatMatcher fractionalSecondDigits hour hour12 hourCycle localeMatcher minute month numberingSystem second timeStyle timeZone timeZoneName weekday year",
+  "|binary:s decimals:n|decimals duration:s maxUnits:n|number:s prefix:s suffix:s|decimals si:s|compactDisplay:s currency:s currencyDisplay:s currencySign:s localeMatcher:s maximumFractionDigits:n maximumSignificantDigits:n minimumFractionDigits:n minimumIntegerDigits:n minimumSignificantDigits:n notation:s numberingSystem:s roundingIncrement:n roundingMode:s roundingPriority:s signDisplay:s style:s trailingZeroDisplay:s unit:s unitDisplay:s useGrouping:sb|fiscal*:o time:s|calendar:s dateStyle:s day:s dayPeriod:s era:s formatMatcher:s fractionalSecondDigits:n hour:s hour12:b hourCycle:s localeMatcher minute:s month:s numberingSystem second:s timeStyle:s timeZone:s timeZoneName:s weekday:s year:s",
   _FISCAL_SPEC,
 );
-const _AREA_TOOLTIP_FIELDS: Keys = /* @__PURE__ */ keys("field format* label", _FORMAT_FOR);
+const _AREA_TOOLTIP_FIELDS: Keys = /* @__PURE__ */ keys("field:s format*:o label:s", _FORMAT_FOR);
 const _NUMBER_FORMAT_SPEC: Keys = /* @__PURE__ */ keys(
-  "|binary decimals|decimals duration maxUnits|number prefix suffix|decimals si|compactDisplay currency currencyDisplay currencySign localeMatcher maximumFractionDigits maximumSignificantDigits minimumFractionDigits minimumIntegerDigits minimumSignificantDigits notation numberingSystem roundingIncrement roundingMode roundingPriority signDisplay style trailingZeroDisplay unit unitDisplay useGrouping",
+  "|binary:s decimals:n|decimals duration:s maxUnits:n|number:s prefix:s suffix:s|decimals si:s|compactDisplay:s currency:s currencyDisplay:s currencySign:s localeMatcher:s maximumFractionDigits:n maximumSignificantDigits:n minimumFractionDigits:n minimumIntegerDigits:n minimumSignificantDigits:n notation:s numberingSystem:s roundingIncrement:n roundingMode:s roundingPriority:s signDisplay:s style:s trailingZeroDisplay:s unit:s unitDisplay:s useGrouping:sb",
 );
-const _TOOLTIP_TOTAL_SPEC: Keys = /* @__PURE__ */ keys("format* label", _NUMBER_FORMAT_SPEC);
+const _TOOLTIP_TOTAL_SPEC: Keys = /* @__PURE__ */ keys("format*:o label:s", _NUMBER_FORMAT_SPEC);
 const _AREA_TOOLTIP: Keys = /* @__PURE__ */ keys(
-  "content* fields* heading* total*",
+  "content*:lso fields*:lso heading*:lso total*:bo",
   _AREA_LABELS_CONTENT,
   _AREA_TOOLTIP_FIELDS,
   _AREA_LABELS_CONTENT,
   _TOOLTIP_TOTAL_SPEC,
 );
 const _AREA_X: Keys = /* @__PURE__ */ keys(
-  "offset|field scale|fraction* frame|frame px*",
+  "offset:n|field:s scale:s|fraction*:o frame:s|frame px*:o",
   _AREA_CONTINUITY_BREAK_BY,
   _AREA_CONTINUITY_BREAK_BY,
 );
 const _AREA_X_2: Keys = /* @__PURE__ */ keys(
-  "axis clip color continuity* curve description dodge* encode* facet fill fillOpacity id inspect itemKey label* labels* legend line markers opacity orient pairNames* panel partial* pick selected* series stroke strokeOpacity strokeWidth style* tooltip* unselected* where x* zIndex|y1* y2*|stack* y*",
+  "axis:s clip:sb color:s continuity*:o curve:s description:sb dodge*:bo encode*:o facet:s fill:s fillOpacity:n id:s inspect:b itemKey:s label*:slso labels*:o legend:b line:b markers:sb opacity:n orient:s pairNames*:lo panel:s partial*:o pick:b selected*:o series:sb stroke:s strokeOpacity:n strokeWidth:n style*:o tooltip*:o unselected*:o where:snbzolsnbzlsnbzl x*:so zIndex:n|y1*:so y2*:so|stack*:sbo y*:sols",
   _CONTINUITY,
   _DODGE,
   _SERIES_ENCODINGS,
@@ -255,7 +270,7 @@ const _AREA_X_2: Keys = /* @__PURE__ */ keys(
   _AREA_X,
 );
 const _AREA_Y: Keys = /* @__PURE__ */ keys(
-  "axis clip color continuity* curve description dodge* encode* facet fill fillOpacity id inspect itemKey label* labels* legend line markers opacity orient pairNames* panel partial* pick selected* series stroke strokeOpacity strokeWidth style* tooltip* unselected* where y* zIndex|x1* x2*|stack* x*",
+  "axis:s clip:sb color:s continuity*:o curve:s description:sb dodge*:bo encode*:o facet:s fill:s fillOpacity:n id:s inspect:b itemKey:s label*:slso labels*:o legend:b line:b markers:sb opacity:n orient:s pairNames*:lo panel:s partial*:o pick:b selected*:o series:sb stroke:s strokeOpacity:n strokeWidth:n style*:o tooltip*:o unselected*:o where:snbzolsnbzlsnbzl y*:so zIndex:n|x1*:so x2*:so|stack*:sbo x*:sols",
   _CONTINUITY,
   _DODGE,
   _SERIES_ENCODINGS,
@@ -277,7 +292,7 @@ export const AREA_KEYS: Keys = /* @__PURE__ */ tagged(
   "orient",
   "x y",
   /* @__PURE__ */ keys(
-    "axis clip color continuity* curve description dodge* encode* facet fill fillOpacity id inspect itemKey label* labels* legend line markers opacity orient pairNames* panel partial* pick selected* series stroke strokeOpacity strokeWidth style* tooltip* unselected* where zIndex|x* y1* y2*|x1* x2* y*|stack* x y",
+    "axis:s clip:sb color:s continuity*:o curve:s description:sb dodge*:bo encode*:o facet:s fill:s fillOpacity:n id:s inspect:b itemKey:s label*:slso labels*:o legend:b line:b markers:sb opacity:n orient:s pairNames*:lo panel:s partial*:o pick:b selected*:o series:sb stroke:s strokeOpacity:n strokeWidth:n style*:o tooltip*:o unselected*:o where:snbzolsnbzlsnbzl zIndex:n|x*:sols y1*:so y2*:so|x1*:so x2*:so y*:sols|stack*:sbo x y",
     _CONTINUITY,
     _DODGE,
     _SERIES_ENCODINGS,
@@ -301,32 +316,32 @@ export const AREA_KEYS: Keys = /* @__PURE__ */ tagged(
   _AREA_Y,
 );
 const _SERIES_ENCODINGS_2: Keys = /* @__PURE__ */ keys(
-  "color* fill* opacity* stroke* strokeWidth*",
+  "color*:olo fill*:olo opacity*:olo stroke*:olo strokeWidth*:olo",
   _AREA_ENCODE_COLOR,
   _COLOR_CHANNELS,
+  _CHANNELS,
   _COLOR_CHANNELS,
-  _COLOR_CHANNELS,
-  _COLOR_CHANNELS,
+  _CHANNELS,
 );
-const _BAR_LABELS_PLACE_CENTER: Keys = /* @__PURE__ */ keys("attachment outside");
+const _BAR_LABELS_PLACE_CENTER: Keys = /* @__PURE__ */ keys("attachment:s outside:b");
 const _BAR_LABEL_PLACE_SPEC: Keys = /* @__PURE__ */ tagged(
   "attachment",
   "center",
-  /* @__PURE__ */ keys("attachment offset outside"),
+  /* @__PURE__ */ keys("attachment:s offset:n outside:b"),
   _BAR_LABELS_PLACE_CENTER,
 );
 const _BAR_LABELS: Keys = /* @__PURE__ */ keys(
-  "minLength overlap overlapGroup place* priority style*|field format*|content*",
+  "minLength:n overlap:s overlapGroup:s place*:o priority:n style*:o|field:s format*:o|content*:lso",
   _BAR_LABEL_PLACE_SPEC,
   _TEXT_STYLE,
   _FORMAT,
   _AREA_LABELS_CONTENT,
 );
-const _BAR_STACK_SPEC: Keys = /* @__PURE__ */ keys("groupBy offset");
-const _BAR_STYLE: Keys = /* @__PURE__ */ keys("by*", _STYLE_MAP);
-const _BAR_WIDTH: Keys = /* @__PURE__ */ keys("px");
+const _BAR_STACK_SPEC: Keys = /* @__PURE__ */ keys("groupBy:s offset:s");
+const _BAR_STYLE: Keys = /* @__PURE__ */ keys("by*:o", _STYLE_MAP);
+const _BAR_WIDTH: Keys = /* @__PURE__ */ keys("px:n");
 export const BAR_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis clip color dash description dodge* encode* facet fill fillOpacity halo* id inspect itemKey label* labels* legend opacity orient outline pairNames* panel partial* pick selected* series stack* stroke strokeOpacity strokeSides strokeWidth style* tooltip* unselected* width* x* y* zIndex",
+  "axis:s clip:sb color:s dash:sln description:sb dodge*:bo encode*:o facet:s fill:s fillOpacity:n halo*:sbo id:s inspect:b itemKey:s label*:slso labels*:bo legend:b opacity:n orient:s outline:b pairNames*:lo panel:s partial*:o pick:b selected*:o series:sb stack*:sbo stroke:s strokeOpacity:n strokeSides:ls strokeWidth:n style*:o tooltip*:o unselected*:o width*:o x*:sols y*:sols zIndex:n",
   _DODGE,
   _SERIES_ENCODINGS_2,
   _HALO,
@@ -344,17 +359,17 @@ export const BAR_KEYS: Keys = /* @__PURE__ */ keys(
   _AREA_X,
 );
 const _BOXEN_TOOLTIP_CONTENT: Keys = /* @__PURE__ */ keys(
-  "style*|format* measure|field format|series|format value|label",
+  "style*:o|format*:o measure:s|field:s format|series:b|format value:b|label:s",
   _PART_STYLE,
   _FORMAT,
 );
 const _SUMMARY_TOOLTIP: Keys = /* @__PURE__ */ keys(
-  "content* heading*",
+  "content*:lso heading*:lso",
   _BOXEN_TOOLTIP_CONTENT,
   _BOXEN_TOOLTIP_CONTENT,
 );
 export const BOXEN_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis clip color depth description dodge* facet fill fillOpacity id inspect label* legend outlierProportion outliers panel partial* pick selected* series tooltip* trustAlpha unselected* widthMethod x y zIndex",
+  "axis:s clip:sb color:s depth:sn description:sb dodge*:bo facet:s fill:s fillOpacity:n id:s inspect:b label*:slso legend:b outlierProportion:n outliers:b panel:s partial*:o pick:b selected*:o series:s tooltip*:o trustAlpha:n unselected*:o widthMethod:s x:s y:s zIndex:n",
   _DODGE,
   _SERIES_NAME,
   _LOOK,
@@ -363,7 +378,7 @@ export const BOXEN_KEYS: Keys = /* @__PURE__ */ keys(
   _LOOK,
 );
 export const BOXPLOT_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis clip color dodge* facet fill fillOpacity id inspect label* legend notch panel partial* pick selected* series tooltip* unselected* zIndex|count high low median q1 q3 x|count high low median q1 q3 y|description outliers whiskers x y",
+  "axis:s clip:sb color:s dodge*:bo facet:s fill:s fillOpacity:n id:s inspect:b label*:slso legend:b notch:b panel:s partial*:o pick:b selected*:o series:s tooltip*:o unselected*:o zIndex:n|count:s high:s low:s median:s q1:s q3:s x:s|count high low median q1 q3 y:s|description:sb outliers:b whiskers:sn x y",
   _DODGE,
   _SERIES_NAME,
   _LOOK,
@@ -372,48 +387,48 @@ export const BOXPLOT_KEYS: Keys = /* @__PURE__ */ keys(
   _LOOK,
 );
 const _MARK_TOOLTIP: Keys = /* @__PURE__ */ keys(
-  "content* fields* heading*",
+  "content*:lso fields*:lso heading*:lso",
   _AREA_LABELS_CONTENT,
   _AREA_TOOLTIP_FIELDS,
   _AREA_LABELS_CONTENT,
 );
 export const CANDLESTICK_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis clip close description facet fall high id inspect itemKey label legend low open panel partial* pick rise selected* tooltip* unselected* variant x zIndex",
+  "axis:s clip:sb close:s description:sb facet:s fall:s high:s id:s inspect:b itemKey:s label:s legend:b low:s open:s panel:s partial*:o pick:b rise:s selected*:o tooltip*:o unselected*:o variant:s x:s zIndex:n",
   _LOOK,
   _LOOK,
   _MARK_TOOLTIP,
   _LOOK,
 );
 const _CONTOUR_TOOLTIP: Keys = /* @__PURE__ */ keys(
-  "content* heading*",
+  "content*:lso heading*:lso",
   _AREA_LABELS_CONTENT,
   _AREA_LABELS_CONTENT,
 );
 export const CONTOUR_KEYS: Keys = /* @__PURE__ */ keys(
-  "clip color colorDomain colorMidpoint colorType colors description facet fillOpacity id inspect label legend panel pick stroke strokeWidth thresholds tooltip* variant x y zIndex",
+  "clip:sb color:s colorDomain:ln colorMidpoint:n colorType:s colors:ls description:sb facet:s fillOpacity:n id:s inspect:b label:s legend:b panel:s pick:b stroke:s strokeWidth:n thresholds:nln tooltip*:o variant:s x:s y:s zIndex:n",
   _CONTOUR_TOOLTIP,
 );
 const _ROW_CHANNELS: Keys = /* @__PURE__ */ keys(
-  "|field scale*|value|condition*",
+  "|field:s scale*:so|value:n|condition*:o",
   _IDENTITY_SCALE_SPEC,
-  _AREA_ENCODE_COLOR_CONDITION,
+  _AREA_ENCODE_OPACITY_CONDITION,
 );
 const _CUSTOM_ENCODE: Keys = /* @__PURE__ */ keys(
-  "color* opacity* strokeWidth*",
+  "color*:olo opacity*:olo strokeWidth*:olo",
   _COLOR_CHANNELS,
   _ROW_CHANNELS,
   _ROW_CHANNELS,
 );
 export const CUSTOM_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis clip description draw encode* facet id inspect itemKey label legend panel pick pointText series tooltip* x y zIndex zero",
+  "axis:s clip:sb description:sb draw:f encode*:o facet:s id:s inspect:b itemKey:s label:s legend:b panel:s pick:b pointText:f series:sb tooltip*:o x:sls y:sls zIndex:n zero:s",
   _CUSTOM_ENCODE,
   _AREA_TOOLTIP,
 );
 export const DENDROGRAM_KEYS: Keys = /* @__PURE__ */ keys(
-  "clip description facet first height id inspect label leaves panel pick second side stroke strokeWidth zIndex",
+  "clip:sb description:sb facet:s first:s height:s id:s inspect:b label:s leaves:ls panel:s pick:b second:s side:s stroke:s strokeWidth:n zIndex:n",
 );
 export const ERRORBAR_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis cap clip color description dodge* facet id inspect itemKey label* legend panel partial* pick selected* series stroke strokeWidth tooltip* unselected* zIndex|x1* x2* y*|x* xError y|x y1* y2*|x y yError",
+  "axis:s cap:n clip:sb color:s description:sb dodge*:bo facet:s id:s inspect:b itemKey:s label*:slso legend:b panel:s partial*:o pick:b selected*:o series:s stroke:s strokeWidth:n tooltip*:o unselected*:o zIndex:n|x1*:so x2*:so y*:so|x*:so xError:s y|x y1*:so y2*:so|x y yError:s",
   _DODGE,
   _SERIES_NAME,
   _LOOK,
@@ -428,60 +443,62 @@ export const ERRORBAR_KEYS: Keys = /* @__PURE__ */ keys(
   _AREA_X,
 );
 export const FUNNEL_KEYS: Keys = /* @__PURE__ */ keys(
-  "category color description halo* id labels panel sort tooltip* value",
+  "category:s color:s description:sb halo*:sbo id:s labels:b panel:s sort:s tooltip*:o value:s",
   _HALO,
   _MARK_TOOLTIP,
 );
-const _GAUGE_BAND: Keys = /* @__PURE__ */ keys("color to");
+const _GAUGE_BAND: Keys = /* @__PURE__ */ keys("color:s to:n");
 export const GAUGE_KEYS: Keys = /* @__PURE__ */ keys(
-  "bands* description format* id label max min panel tooltip* value",
+  "bands*:lo description:sb format*:o id:s label:s max:n min:n panel:s tooltip*:o value:s",
   _GAUGE_BAND,
   _NUMBER_FORMAT_SPEC,
   _MARK_TOOLTIP,
 );
 export const GEOPOINT_KEYS: Keys = /* @__PURE__ */ keys(
-  "color colorDomain colorMidpoint colorType colors description facet fill fillOpacity id inspect itemKey label labelField latitude longitude panel series stroke strokeWidth tooltip*|radius|radiusRange size",
+  "color:s colorDomain:ln colorMidpoint:n colorType:s colors:ls description:sb facet:s fill:s fillOpacity:n id:s inspect:b itemKey:s label:s labelField:s latitude:s longitude:s panel:s series:sb stroke:s strokeWidth:n tooltip*:o|radius:n|radiusRange:ln size:s",
   _MARK_TOOLTIP,
 );
 export const GEOSHAPE_KEYS: Keys = /* @__PURE__ */ keys(
-  "color colorDomain colorMidpoint colorType colors description facet fill fillOpacity geometry id inspect itemKey label labelField panel stroke strokeWidth tooltip*",
+  "color:s colorDomain:ln colorMidpoint:n colorType:s colors:ls description:sb facet:s fill:s fillOpacity:n geometry:s id:s inspect:b itemKey:s label:s labelField:s panel:s stroke:s strokeWidth:n tooltip*:o",
   _MARK_TOOLTIP,
 );
-const _GRAPH_LABELS_SPEC: Keys = /* @__PURE__ */ keys("max");
-const _GRAPH_LAYOUT_CIRCULAR: Keys = /* @__PURE__ */ keys("sort type");
-const _GRAPH_LAYOUT_FORCE: Keys = /* @__PURE__ */ keys("settle type");
-const _GRAPH_LAYOUT_LAYERED: Keys = /* @__PURE__ */ keys("direction type");
+const _GRAPH_LABELS_SPEC: Keys = /* @__PURE__ */ keys("max:n");
+const _GRAPH_LAYOUT_CIRCULAR: Keys = /* @__PURE__ */ keys("sort:s type:s");
+const _GRAPH_LAYOUT_FORCE: Keys = /* @__PURE__ */ keys("settle:b type:s");
+const _GRAPH_LAYOUT_LAYERED: Keys = /* @__PURE__ */ keys("direction:s type:s");
 const _GRAPH_LAYOUT: Keys = /* @__PURE__ */ tagged(
   "type",
   "circular force layered",
-  /* @__PURE__ */ keys("type|settle|sort|direction"),
+  /* @__PURE__ */ keys("type:s|settle:b|sort:s|direction:s"),
   _GRAPH_LAYOUT_CIRCULAR,
   _GRAPH_LAYOUT_FORCE,
   _GRAPH_LAYOUT_LAYERED,
 );
 const _GRAPH_NODE_TOOLTIP_CONTENT: Keys = /* @__PURE__ */ keys(
-  "style*|format* measure|series|format value|field format|label",
+  "style*:o|format*:o measure:s|series:b|format value:b|field:s format|label:s",
   _PART_STYLE,
   _FORMAT,
 );
 const _GRAPH_NODE_TOOLTIP: Keys = /* @__PURE__ */ keys(
-  "content* fields* heading*",
+  "content*:lso fields*:lso heading*:lso",
   _GRAPH_NODE_TOOLTIP_CONTENT,
   _AREA_TOOLTIP_FIELDS,
   _GRAPH_NODE_TOOLTIP_CONTENT,
 );
 export const GRAPH_KEYS: Keys = /* @__PURE__ */ keys(
-  "color description directed halo* id labels* layout* linkLabelField node nodeTooltip* nodes panel size source target tooltip* value",
+  "color:s description:sb directed:b halo*:sbo id:s labels*:bo layout*:so linkLabelField:s node:s nodeTooltip*:o nodes:o panel:s size:s source:s target:s tooltip*:o value:s",
   _HALO,
   _GRAPH_LABELS_SPEC,
   _GRAPH_LAYOUT,
   _GRAPH_NODE_TOOLTIP,
   _MARK_TOOLTIP,
 );
-const _CALENDAR_BORDERS: Keys = /* @__PURE__ */ keys("dash every opacity stroke strokeWidth");
-const _HEATMAP_SAMPLING: Keys = /* @__PURE__ */ keys("reduce");
+const _CALENDAR_BORDERS: Keys = /* @__PURE__ */ keys(
+  "dash:sln every:s opacity:n stroke:s strokeWidth:n",
+);
+const _HEATMAP_SAMPLING: Keys = /* @__PURE__ */ keys("reduce:s");
 export const HEATMAP_KEYS: Keys = /* @__PURE__ */ keys(
-  "clip color colorDomain colorMidpoint colorType colors description facet gap id inspect label legend panel partial* pick reduce sampling* selected* tooltip* unselected* zIndex|borders* calendar date orient weekStart|x xBanded xStep y yBanded yStep|x xBanded xStep y1 y2|x1 x2 y yBanded yStep|x1 x2 y1 y2",
+  "clip:sb color:s colorDomain:ln colorMidpoint:n colorType:s colors:ls description:sb facet:s gap:n id:s inspect:b label:s legend:b panel:s partial*:o pick:b reduce:s sampling*:o selected*:o tooltip*:o unselected*:o zIndex:n|borders*:so calendar:s date:s orient:s weekStart:s|x:s xBanded:b xStep:n y:s yBanded:b yStep:n|x xBanded xStep y1:s y2:s|x1:s x2:s y yBanded yStep|x1 x2 y1 y2",
   _LOOK,
   _HEATMAP_SAMPLING,
   _LOOK,
@@ -489,28 +506,33 @@ export const HEATMAP_KEYS: Keys = /* @__PURE__ */ keys(
   _LOOK,
   _CALENDAR_BORDERS,
 );
-const _HEXBIN_AGGREGATE_COUNT: Keys = /* @__PURE__ */ keys("op");
+const _HEXBIN_AGGREGATE_COUNT: Keys = /* @__PURE__ */ keys("op:s");
 const _HEXBIN_AGGREGATE: Keys = /* @__PURE__ */ tagged(
   "op",
   "count",
-  /* @__PURE__ */ keys("field op"),
+  /* @__PURE__ */ keys("field:s op:s"),
   _HEXBIN_AGGREGATE_COUNT,
 );
-const _HEXBIN_BINS: Keys = /* @__PURE__ */ keys("x y");
+const _HEXBIN_BINS: Keys = /* @__PURE__ */ keys("x:n y:n");
+const _HEXBIN_EXTENT: Keys = /* @__PURE__ */ keys("x:ln y:ln");
 export const HEXBIN_KEYS: Keys = /* @__PURE__ */ keys(
-  "aggregate* bins* clip colorDomain colorMidpoint colorType colors description extent* facet id inspect label legend minCount panel partial* pick selected* tooltip* unselected* x y zIndex",
+  "aggregate*:o bins*:no clip:sb colorDomain:ln colorMidpoint:n colorType:s colors:ls description:sb extent*:o facet:s id:s inspect:b label:s legend:b minCount:n panel:s partial*:o pick:b selected*:o tooltip*:o unselected*:o x:s y:s zIndex:n",
   _HEXBIN_AGGREGATE,
   _HEXBIN_BINS,
-  _HEXBIN_BINS,
+  _HEXBIN_EXTENT,
   _LOOK,
   _LOOK,
   _SUMMARY_TOOLTIP,
   _LOOK,
 );
-const _BIN_SPEC: Keys = /* @__PURE__ */ keys("start step");
-const _HISTOGRAM_BINS: Keys = /* @__PURE__ */ keys("|start step|x* y*", _BIN_SPEC, _BIN_SPEC);
+const _BIN_SPEC: Keys = /* @__PURE__ */ keys("start:n step:n");
+const _HISTOGRAM_BINS: Keys = /* @__PURE__ */ keys(
+  "|start:n step:n|x*:noln y*:noln",
+  _BIN_SPEC,
+  _BIN_SPEC,
+);
 export const HISTOGRAM_KEYS: Keys = /* @__PURE__ */ keys(
-  "bins* clip description facet id inspect label* legend normalize panel partial* pick selected* tooltip* unselected* weight zIndex|colorDomain colorMidpoint colorType colors threshold x y|axis color commonNorm cumulative dodge element fill fillOpacity outline series shrink stack x|axis color commonNorm cumulative dodge element fill fillOpacity outline series shrink stack y",
+  "bins*:noln clip:sb description:sb facet:s id:s inspect:b label*:slso legend:b normalize:s panel:s partial*:o pick:b selected*:o tooltip*:o unselected*:o weight:s zIndex:n|colorDomain:ln colorMidpoint:n colorType:s colors:ls threshold:nb x:s y:s|axis:s color:s commonNorm:b cumulative:b dodge:b element:s fill:s fillOpacity:n outline:b series:s shrink:n stack:sb x|axis color commonNorm cumulative dodge element fill fillOpacity outline series shrink stack y",
   _HISTOGRAM_BINS,
   _SERIES_NAME,
   _LOOK,
@@ -518,23 +540,32 @@ export const HISTOGRAM_KEYS: Keys = /* @__PURE__ */ keys(
   _SUMMARY_TOOLTIP,
   _LOOK,
 );
+const _LINE_ENCODE_DASH_CONDITION: Keys = /* @__PURE__ */ keys(
+  "otherwise:sln then:sln when*:snbzolsnbzlsnbzl",
+  _AREA_ENCODE_COLOR_CONDITION_WHEN,
+);
+const _CHANNELS_2: Keys = /* @__PURE__ */ keys(
+  "|field:s scale*:so|scale series:b|value:sln|condition*:o",
+  _IDENTITY_SCALE_SPEC,
+  _LINE_ENCODE_DASH_CONDITION,
+);
 const _SERIES_ENCODINGS_3: Keys = /* @__PURE__ */ keys(
-  "color* dash* opacity* stroke* strokeWidth*",
+  "color*:olo dash*:olo opacity*:olo stroke*:olo strokeWidth*:olo",
   _AREA_ENCODE_COLOR,
+  _CHANNELS_2,
+  _CHANNELS,
   _COLOR_CHANNELS,
-  _COLOR_CHANNELS,
-  _COLOR_CHANNELS,
-  _COLOR_CHANNELS,
+  _CHANNELS,
 );
 const _SERIES_LABELS: Keys = /* @__PURE__ */ keys(
-  "at content* leader* overlap place* priority style*",
+  "at:s content*:lso leader*:bo overlap:s place*:o priority:n style*:o",
   _AREA_LABELS_CONTENT,
   _STROKE_STYLE,
   _TRACK_LABEL_PLACE_SPEC,
   _TEXT_STYLE,
 );
 export const LINE_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis clip color continuity* curve dash description dodge* encode* facet id inspect itemKey label* labels* legend markers opacity orient pairNames* panel partial* pick selected* series stroke strokeOpacity strokeWidth style* tooltip* unselected* where x* y* zIndex",
+  "axis:s clip:sb color:s continuity*:o curve:s dash:sln description:sb dodge*:bo encode*:o facet:s id:s inspect:b itemKey:s label*:slso labels*:o legend:b markers:sb opacity:n orient:s pairNames*:lo panel:s partial*:o pick:b selected*:o series:sb stroke:s strokeOpacity:n strokeWidth:n style*:o tooltip*:o unselected*:o where:snbzolsnbzlsnbzl x*:sols y*:sols zIndex:n",
   _CONTINUITY,
   _DODGE,
   _SERIES_ENCODINGS_3,
@@ -550,30 +581,30 @@ export const LINE_KEYS: Keys = /* @__PURE__ */ keys(
   _AREA_X,
 );
 export const LINE3D_KEYS: Keys = /* @__PURE__ */ keys(
-  "description id itemKey label panel series stroke strokeWidth tooltip* x y z",
+  "description:sb id:s itemKey:s label:s panel:s series:s stroke:s strokeWidth:n tooltip*:o x:s y:s z:s",
   _MARK_TOOLTIP,
 );
 export const PIE_KEYS: Keys = /* @__PURE__ */ keys(
-  "category description id innerRadius labels panel sort tooltip* value",
+  "category:s description:sb id:s innerRadius:n labels:b panel:s sort:s tooltip*:o value:s",
   _MARK_TOOLTIP,
 );
 const _POINT_ENCODE: Keys = /* @__PURE__ */ keys(
-  "color* fill* opacity* size* stroke* strokeWidth* symbol*",
+  "color*:olo fill*:olo opacity*:olo size*:olo stroke*:olo strokeWidth*:olo symbol*:olo",
   _COLOR_CHANNELS,
   _COLOR_CHANNELS,
+  _CHANNELS,
+  _CHANNELS,
   _COLOR_CHANNELS,
-  _COLOR_CHANNELS,
-  _COLOR_CHANNELS,
-  _COLOR_CHANNELS,
+  _CHANNELS,
   _COLOR_CHANNELS,
 );
-const _POINT_JITTER: Keys = /* @__PURE__ */ keys("seed width");
+const _POINT_JITTER: Keys = /* @__PURE__ */ keys("seed:n width:n");
 export const POINT_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis clip color* colorDomain colorMidpoint colorType colors description dodge* encode* facet fill fillOpacity* id inspect itemKey jitter* label* legend panel partial* pick sampling selected* series stroke strokeWidth swarm symbol* tooltip* unselected* x* y* zIndex|radius|radiusRange size*",
+  "axis:s clip:sb color*:solo colorDomain:ln colorMidpoint:n colorType:s colors:ls description:sb dodge*:bo encode*:o facet:s fill:s fillOpacity*:snolo id:s inspect:b itemKey:s jitter*:o label*:slso legend:b panel:s partial*:o pick:b sampling:s selected*:o series:sb stroke:s strokeWidth:n swarm:b symbol*:solo tooltip*:o unselected*:o x*:so y*:so zIndex:n|radius:n|radiusRange:ln size*:solo",
   _COLOR_CHANNELS,
   _DODGE,
   _POINT_ENCODE,
-  _COLOR_CHANNELS,
+  _CHANNELS,
   _POINT_JITTER,
   _SERIES_NAME,
   _LOOK,
@@ -583,47 +614,54 @@ export const POINT_KEYS: Keys = /* @__PURE__ */ keys(
   _LOOK,
   _AREA_X,
   _AREA_X,
-  _COLOR_CHANNELS,
+  _CHANNELS,
 );
 export const POINT3D_KEYS: Keys = /* @__PURE__ */ keys(
-  "color colorDomain colorMidpoint colorType colors description fill fillOpacity id itemKey label labelField panel radius series tooltip* x y z",
+  "color:s colorDomain:ln colorMidpoint:n colorType:s colors:ls description:sb fill:s fillOpacity:n id:s itemKey:s label:s labelField:s panel:s radius:n series:sb tooltip*:o x:s y:s z:s",
   _MARK_TOOLTIP,
 );
 export const RADAR_KEYS: Keys = /* @__PURE__ */ keys(
-  "color description domain fillOpacity halo* id label panel points reduce series tooltip*|category value|fields",
+  "color:s description:sb domain:ln fillOpacity:n halo*:sbo id:s label:s panel:s points:b reduce:s series:s tooltip*:o|category:s value:s|fields:ls",
   _HALO,
   _MARK_TOOLTIP,
 );
+const _ROW_COLOR_CHANNELS: Keys = /* @__PURE__ */ keys(
+  "|field:s scale*:so|value:s|condition*:o",
+  _IDENTITY_SCALE_SPEC,
+  _AREA_ENCODE_COLOR_CONDITION,
+);
 const _REGION_ENCODE: Keys = /* @__PURE__ */ keys(
-  "color* fill* opacity* stroke*",
+  "color*:olo fill*:olo opacity*:olo stroke*:olo",
+  _ROW_COLOR_CHANNELS,
+  _ROW_COLOR_CHANNELS,
   _ROW_CHANNELS,
-  _ROW_CHANNELS,
-  _ROW_CHANNELS,
-  _ROW_CHANNELS,
+  _ROW_COLOR_CHANNELS,
 );
 const _REGION_LABEL_CONTENT: Keys = /* @__PURE__ */ keys(
-  "style*|series|format* value|field format|label",
+  "style*:o|series:b|format*:o value:b|field:s format|label:s",
   _PART_STYLE,
   _FORMAT,
 );
-const _LABEL_PLACE_SPEC: Keys = /* @__PURE__ */ keys("attachment offset outside reserve side");
+const _LABEL_PLACE_SPEC: Keys = /* @__PURE__ */ keys(
+  "attachment:s offset:n outside:b reserve:b side:s",
+);
 const _RULE_LABEL: Keys = /* @__PURE__ */ keys(
-  "overlap overlapGroup place* priority style*|format* text|content*|field format",
+  "overlap:s overlapGroup:s place*:o priority:n style*:o|format*:o text:s|content*:lso|field:s format",
   _LABEL_PLACE_SPEC,
   _TEXT_STYLE,
   _FORMAT,
   _REGION_LABEL_CONTENT,
 );
-const _AT_THRESHOLDS: Keys = /* @__PURE__ */ keys("table thresholds");
-const _ITEM_REF_OF: Keys = /* @__PURE__ */ keys("item* mark", _AREA_CONTINUITY_BREAK_BY);
+const _AT_THRESHOLDS: Keys = /* @__PURE__ */ keys("table:so thresholds:s");
+const _ITEM_REF_OF: Keys = /* @__PURE__ */ keys("item*:lso mark:s", _AREA_CONTINUITY_BREAK_BY);
 const _PLACE_OPTION: Keys = /* @__PURE__ */ keys(
-  "offset|at item*|data scale|field scale|fraction* frame|frame px*",
+  "offset:n|at:s item*:o|data:sno scale:s|field:s scale|fraction*:no frame:s|frame px*:no",
   _ITEM_REF_OF,
   _AREA_CONTINUITY_BREAK_BY,
   _AREA_CONTINUITY_BREAK_BY,
 );
 export const REGION_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis clip contributeDomain description facet fill fillOpacity halo* id inspect label* legend panel pick stroke strokeSides strokeWidth zIndex|x1* x2* y*|x* y1* y2*|encode* itemKey x1 x2 y1 y2",
+  "axis:s clip:sb contributeDomain:b description:sb facet:s fill:s fillOpacity:n halo*:sbo id:s inspect:b label*:so legend:b panel:s pick:b stroke:s strokeSides:ls strokeWidth:n zIndex:n|x1*:sno x2*:sno y*:o|x*:o y1*:sno y2*:sno|encode*:o itemKey:s x1 x2 y1 y2",
   _HALO,
   _RULE_LABEL,
   _PLACE_OPTION,
@@ -635,7 +673,7 @@ export const REGION_KEYS: Keys = /* @__PURE__ */ keys(
   _REGION_ENCODE,
 );
 const _RUG_BOTTOM: Keys = /* @__PURE__ */ keys(
-  "axis clip color description facet id inspect itemKey label* legend length panel partial* pick selected* series side stroke strokeWidth tooltip* unselected* x zIndex",
+  "axis:s clip:sb color:s description:sb facet:s id:s inspect:b itemKey:s label*:slso legend:b length:n panel:s partial*:o pick:b selected*:o series:s side:s stroke:s strokeWidth:n tooltip*:o unselected*:o x:s zIndex:n",
   _SERIES_NAME,
   _LOOK,
   _LOOK,
@@ -643,7 +681,7 @@ const _RUG_BOTTOM: Keys = /* @__PURE__ */ keys(
   _LOOK,
 );
 const _RUG_LEFT: Keys = /* @__PURE__ */ keys(
-  "axis clip color description facet id inspect itemKey label* legend length panel partial* pick selected* series side stroke strokeWidth tooltip* unselected* y zIndex",
+  "axis:s clip:sb color:s description:sb facet:s id:s inspect:b itemKey:s label*:slso legend:b length:n panel:s partial*:o pick:b selected*:o series:s side:s stroke:s strokeWidth:n tooltip*:o unselected*:o y:s zIndex:n",
   _SERIES_NAME,
   _LOOK,
   _LOOK,
@@ -654,7 +692,7 @@ export const RUG_KEYS: Keys = /* @__PURE__ */ tagged(
   "side",
   "bottom left right top",
   /* @__PURE__ */ keys(
-    "axis clip color description facet id inspect itemKey label* legend length panel partial* pick selected* series side stroke strokeWidth tooltip* unselected* zIndex|x|y",
+    "axis:s clip:sb color:s description:sb facet:s id:s inspect:b itemKey:s label*:slso legend:b length:n panel:s partial*:o pick:b selected*:o series:s side:s stroke:s strokeWidth:n tooltip*:o unselected*:o zIndex:n|x:s|y:s",
     _SERIES_NAME,
     _LOOK,
     _LOOK,
@@ -667,58 +705,64 @@ export const RUG_KEYS: Keys = /* @__PURE__ */ tagged(
   _RUG_BOTTOM,
 );
 const _RULE_LABEL_2: Keys = /* @__PURE__ */ keys(
-  "leader* overlap overlapGroup place* priority style*|format* text|content*|field format",
+  "leader*:bo overlap:s overlapGroup:s place*:o priority:n style*:o|format*:o text:s|content*:lso|field:s format",
   _STROKE_STYLE,
   _TRACK_LABEL_PLACE_SPEC,
   _TEXT_STYLE,
   _FORMAT,
   _REGION_LABEL_CONTENT,
 );
+const _RULE_SPAN: Keys = /* @__PURE__ */ keys(
+  "offset:n|at:s item*:o|data:sn scale:s|field:s scale|fraction*:no frame:s|frame px*:no",
+  _ITEM_REF_OF,
+  _AREA_CONTINUITY_BREAK_BY,
+  _AREA_CONTINUITY_BREAK_BY,
+);
 const _RULE_X: Keys = /* @__PURE__ */ keys(
-  "|table thresholds|at item* offset|data offset scale|field offset scale|fraction* frame offset|frame offset px*",
+  "|table:so thresholds:s|at:s item*:o offset:n|data:sno offset scale:s|field:s offset scale|fraction*:no frame:s offset|frame offset px*:no",
   _ITEM_REF_OF,
   _AREA_CONTINUITY_BREAK_BY,
   _AREA_CONTINUITY_BREAK_BY,
 );
 export const RULE_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis clip contributeDomain dash description facet id inspect label* legend panel pick span* stroke strokeOpacity strokeWidth zIndex|drag x*|drag y*|itemKey x|itemKey y",
+  "axis:s clip:sb contributeDomain:b dash:sln description:sb facet:s id:s inspect:b label*:so legend:b panel:s pick:b span*:lo stroke:s strokeOpacity:n strokeWidth:n zIndex:n|drag:b x*:sno|drag y*:sno|itemKey:s x|itemKey y",
   _RULE_LABEL_2,
-  _PLACE_OPTION,
+  _RULE_SPAN,
   _RULE_X,
   _RULE_X,
 );
 const _SANKEY_NODE_TOOLTIP_CONTENT: Keys = /* @__PURE__ */ keys(
-  "style*|format* measure|series|format value",
+  "style*:o|format*:o measure:s|series:b|format value:b",
   _PART_STYLE,
   _FORMAT,
 );
 const _NODE_TOOLTIP: Keys = /* @__PURE__ */ keys(
-  "content* heading*",
+  "content*:lso heading*:lso",
   _SANKEY_NODE_TOOLTIP_CONTENT,
   _SANKEY_NODE_TOOLTIP_CONTENT,
 );
 export const SANKEY_KEYS: Keys = /* @__PURE__ */ keys(
-  "description halo* id labels nodeTooltip* nodeWidth panel sort source target tooltip* value",
+  "description:sb halo*:sbo id:s labels:b nodeTooltip*:o nodeWidth:n panel:s sort:s source:s target:s tooltip*:o value:s",
   _HALO,
   _NODE_TOOLTIP,
   _MARK_TOOLTIP,
 );
-const _BAND_SHARE: Keys = /* @__PURE__ */ keys("band max");
-const _SEGMENT_CAPS_FROM_ARROW: Keys = /* @__PURE__ */ keys("length width*", _BAND_SHARE);
-const _SEGMENT_CAPS_FROM_CONDITION_OTHERWISE_DOT: Keys = /* @__PURE__ */ keys("radius");
+const _BAND_SHARE: Keys = /* @__PURE__ */ keys("band:n max:n");
+const _SEGMENT_CAPS_FROM_ARROW: Keys = /* @__PURE__ */ keys("length:n width*:no", _BAND_SHARE);
+const _SEGMENT_CAPS_FROM_CONDITION_OTHERWISE_DOT: Keys = /* @__PURE__ */ keys("radius:n");
 const _SEGMENT_CAP: Keys = /* @__PURE__ */ keys(
-  "|dot*|arrow*",
+  "|dot*:o|arrow*:o",
   _SEGMENT_CAPS_FROM_CONDITION_OTHERWISE_DOT,
   _SEGMENT_CAPS_FROM_ARROW,
 );
 const _SEGMENT_CAPS_FROM_CONDITION: Keys = /* @__PURE__ */ keys(
-  "otherwise* then* when*",
+  "otherwise*:so then*:so when*:snbzolsnbzlsnbzl",
   _SEGMENT_CAP,
   _SEGMENT_CAP,
   _AREA_ENCODE_COLOR_CONDITION_WHEN,
 );
 const _SEGMENT_CAP_OPTION: Keys = /* @__PURE__ */ keys(
-  "|dot*|arrow*|value*|condition*|field scale*",
+  "|dot*:o|arrow*:o|value*:so|condition*:o|field:s scale*:so",
   _SEGMENT_CAPS_FROM_CONDITION_OTHERWISE_DOT,
   _SEGMENT_CAPS_FROM_ARROW,
   _SEGMENT_CAP,
@@ -726,29 +770,29 @@ const _SEGMENT_CAP_OPTION: Keys = /* @__PURE__ */ keys(
   _IDENTITY_SCALE_SPEC,
 );
 const _SEGMENT_CAPS: Keys = /* @__PURE__ */ keys(
-  "from* to*",
+  "from*:solo to*:solo",
   _SEGMENT_CAP_OPTION,
   _SEGMENT_CAP_OPTION,
 );
 const _SEGMENT_ENCODE: Keys = /* @__PURE__ */ keys(
-  "color* opacity*",
+  "color*:olo opacity*:olo",
   _COLOR_CHANNELS,
   _ROW_CHANNELS,
 );
 const _SEGMENT_WIDTH: Keys = /* @__PURE__ */ keys(
-  "|band max|field scale*|value|condition*",
+  "|band:n max:n|field:s scale*:so|value:n|condition*:o",
   _IDENTITY_SCALE_SPEC,
-  _AREA_ENCODE_COLOR_CONDITION,
+  _AREA_ENCODE_OPACITY_CONDITION,
 );
 const _SEGMENT_WIDTH_2: Keys = /* @__PURE__ */ keys(
-  "|band max|from* to*|field scale*|value|condition*",
+  "|band:n max:n|from*:nolo to*:nolo|field:s scale*:so|value:n|condition*:o",
   _SEGMENT_WIDTH,
   _SEGMENT_WIDTH,
   _IDENTITY_SCALE_SPEC,
-  _AREA_ENCODE_COLOR_CONDITION,
+  _AREA_ENCODE_OPACITY_CONDITION,
 );
 export const SEGMENT_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis caps* clip color description dodge* encode* facet id inspect itemKey label* legend minLength pack panel pick series tooltip* width* x y zIndex",
+  "axis:s caps*:o clip:sb color:s description:sb dodge*:bo encode*:o facet:s id:s inspect:b itemKey:s label*:slso legend:b minLength:n pack:b panel:s pick:b series:s tooltip*:o width*:nolo x:sls y:sls zIndex:n",
   _SEGMENT_CAPS,
   _DODGE,
   _SEGMENT_ENCODE,
@@ -756,32 +800,32 @@ export const SEGMENT_KEYS: Keys = /* @__PURE__ */ keys(
   _MARK_TOOLTIP,
   _SEGMENT_WIDTH_2,
 );
-const _TREE_LOOK: Keys = /* @__PURE__ */ keys("fill fillOpacity opacity");
-const _TREE_OPACITY: Keys = /* @__PURE__ */ keys("measure range");
-const _SUNBURST_GAP: Keys = /* @__PURE__ */ keys("angular radial");
+const _TREE_LOOK: Keys = /* @__PURE__ */ keys("fill:s fillOpacity:n opacity:n");
+const _TREE_OPACITY: Keys = /* @__PURE__ */ keys("measure:s range:ln");
+const _SUNBURST_GAP: Keys = /* @__PURE__ */ keys("angular:n radial:n");
 const _SUNBURST_LABELS_CONTENT: Keys = /* @__PURE__ */ keys(
-  "format* level style*|field|value",
+  "format*:o level:n style*:o|field:s|value:b",
   _FORMAT,
   _PART_STYLE,
 );
 const _SUNBURST_LABELS: Keys = /* @__PURE__ */ keys(
-  "content* minAngle rotation style*",
+  "content*:lso minAngle:n rotation:s style*:o",
   _SUNBURST_LABELS_CONTENT,
   _TEXT_STYLE,
 );
 const _SUNBURST_TOOLTIP_CONTENT: Keys = /* @__PURE__ */ keys(
-  "level style*|path separator|field format*|series|format value|label",
+  "level:n style*:o|path:b separator:s|field:s format*:o|series:b|format value:b|label:s",
   _PART_STYLE,
   _FORMAT,
 );
 const _TREE_TOOLTIP: Keys = /* @__PURE__ */ keys(
-  "content* fields* heading*",
+  "content*:lso fields*:lso heading*:lso",
   _SUNBURST_TOOLTIP_CONTENT,
   _AREA_TOOLTIP_FIELDS,
   _SUNBURST_TOOLTIP_CONTENT,
 );
 export const SUNBURST_KEYS: Keys = /* @__PURE__ */ keys(
-  "branch* breadcrumbs center color description fillOpacity* gap* id innerRadius labels* leaf* levels panel sort tooltip* value|path|node parent",
+  "branch*:o breadcrumbs:b center:b color:s description:sb fillOpacity*:no gap*:no id:s innerRadius:n labels*:bo leaf*:o levels:n panel:s sort:s tooltip*:o value:s|path:ls|node:s parent:s",
   _TREE_LOOK,
   _TREE_OPACITY,
   _SUNBURST_GAP,
@@ -790,20 +834,24 @@ export const SUNBURST_KEYS: Keys = /* @__PURE__ */ keys(
   _TREE_TOOLTIP,
 );
 export const SURFACE_KEYS: Keys = /* @__PURE__ */ keys(
-  "color colorDomain colorMidpoint colorType colors description fillOpacity id label panel shading tooltip* wireframe x y z",
+  "color:s colorDomain:ln colorMidpoint:n colorType:s colors:ls description:sb fillOpacity:n id:s label:s panel:s shading:b tooltip*:o wireframe:b x:s y:s z:s",
   _MARK_TOOLTIP,
 );
-const _TEXT_AT: Keys = /* @__PURE__ */ keys("x* y*", _PLACE_OPTION, _PLACE_OPTION);
+const _TEXT_AT: Keys = /* @__PURE__ */ keys("x*:sno y*:sno", _PLACE_OPTION, _PLACE_OPTION);
 const _ITEM_ANCHOR_OF: Keys = /* @__PURE__ */ keys(
-  "at item* mark offset*",
+  "at:s item*:lso mark:s offset*:o",
   _AREA_CONTINUITY_BREAK_BY,
   _HEXBIN_BINS,
 );
-const _MARK_ANCHOR_SPEC: Keys = /* @__PURE__ */ keys("at edge mark");
+const _MARK_ANCHOR_SPEC: Keys = /* @__PURE__ */ keys("at:s edge:s mark:s");
 const _TEXT_FROM: Keys = /* @__PURE__ */ tagged(
   "at",
   "bottom bottom-left bottom-right center first last left right top top-left top-right view-end view-start visible-end visible-start",
-  /* @__PURE__ */ keys("at mark|edge|item* offset*", _AREA_CONTINUITY_BREAK_BY, _HEXBIN_BINS),
+  /* @__PURE__ */ keys(
+    "at:s mark:s|edge:s|item*:lso offset*:o",
+    _AREA_CONTINUITY_BREAK_BY,
+    _HEXBIN_BINS,
+  ),
   _ITEM_ANCHOR_OF,
   _ITEM_ANCHOR_OF,
   _ITEM_ANCHOR_OF,
@@ -820,9 +868,12 @@ const _TEXT_FROM: Keys = /* @__PURE__ */ tagged(
   _MARK_ANCHOR_SPEC,
   _MARK_ANCHOR_SPEC,
 );
-const _TRACK_PLACE_SPEC: Keys = /* @__PURE__ */ keys("offset outside reserve room*", _ROOM);
+const _TRACK_PLACE_SPEC: Keys = /* @__PURE__ */ keys(
+  "offset:n outside:b reserve:b room*:no",
+  _ROOM,
+);
 const _TEXT_LABEL: Keys = /* @__PURE__ */ keys(
-  "leader* overlap priority style*|format* place* text|field format place|content* place|format overlapGroup text|content overlapGroup|field format overlapGroup",
+  "leader*:bo overlap:s priority:n style*:o|format*:o place*:o text:s|field:s format place|content*:lso place|format overlapGroup:s text|content overlapGroup|field format overlapGroup",
   _STROKE_STYLE,
   _TEXT_STYLE,
   _FORMAT,
@@ -830,7 +881,7 @@ const _TEXT_LABEL: Keys = /* @__PURE__ */ keys(
   _AREA_LABELS_CONTENT,
 );
 export const TEXT_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis clip contributeDomain description facet halo* id inspect itemKey label* legend panel pick zIndex|x* y*|at*|from*",
+  "axis:s clip:sb contributeDomain:b description:sb facet:s halo*:sbo id:s inspect:b itemKey:s label*:so legend:b panel:s pick:b zIndex:n|x*:sno y*:sno|at*:o|from*:o",
   _HALO,
   _TEXT_LABEL,
   _PLACE_OPTION,
@@ -839,12 +890,12 @@ export const TEXT_KEYS: Keys = /* @__PURE__ */ keys(
   _TEXT_FROM,
 );
 const _TREE_LABELS: Keys = /* @__PURE__ */ keys(
-  "content* style*",
+  "content*:lso style*:o",
   _SUNBURST_LABELS_CONTENT,
   _TEXT_STYLE,
 );
 export const TREE_KEYS: Keys = /* @__PURE__ */ keys(
-  "branch* breadcrumbs color description direction fillOpacity* id labels* leaf* levels panel root sort tooltip* value|path|node parent",
+  "branch*:o breadcrumbs:b color:s description:sb direction:s fillOpacity*:no id:s labels*:bo leaf*:o levels:n panel:s root:b sort:s tooltip*:o value:s|path:ls|node:s parent:s",
   _TREE_LOOK,
   _TREE_OPACITY,
   _TREE_LABELS,
@@ -852,21 +903,21 @@ export const TREE_KEYS: Keys = /* @__PURE__ */ keys(
   _TREE_TOOLTIP,
 );
 const _TREEMAP_LABELS: Keys = /* @__PURE__ */ keys(
-  "at content* parents style*",
+  "at:s content*:lso parents:b style*:o",
   _SUNBURST_LABELS_CONTENT,
   _TEXT_STYLE,
 );
 export const TREEMAP_KEYS: Keys = /* @__PURE__ */ keys(
-  "branch* breadcrumbs color description fillOpacity* gap id labels* leaf* levels panel sort tile tooltip* value|path|node parent",
+  "branch*:o breadcrumbs:b color:s description:sb fillOpacity*:no gap:n id:s labels*:bo leaf*:o levels:n panel:s sort:s tile:s tooltip*:o value:s|path:ls|node:s parent:s",
   _TREE_LOOK,
   _TREE_OPACITY,
   _TREEMAP_LABELS,
   _TREE_LOOK,
   _TREE_TOOLTIP,
 );
-const _VIOLIN_BANDWIDTH: Keys = /* @__PURE__ */ keys("adjust method");
+const _VIOLIN_BANDWIDTH: Keys = /* @__PURE__ */ keys("adjust:n method:sn");
 export const VIOLIN_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis bandwidth* clip color commonNorm cut densityNorm description dodge* facet fill fillOpacity gridSize id inner inspect label* legend panel partial* pick selected* series split tooltip* unselected* x y zIndex",
+  "axis:s bandwidth*:no clip:sb color:s commonNorm:b cut:n densityNorm:s description:sb dodge*:bo facet:s fill:s fillOpacity:n gridSize:n id:s inner:s inspect:b label*:slso legend:b panel:s partial*:o pick:b selected*:o series:s split:b tooltip*:o unselected*:o x:s y:s zIndex:n",
   _VIOLIN_BANDWIDTH,
   _DODGE,
   _SERIES_NAME,
@@ -875,46 +926,46 @@ export const VIOLIN_KEYS: Keys = /* @__PURE__ */ keys(
   _SUMMARY_TOOLTIP,
   _LOOK,
 );
-const _WATERFALL_LABELS: Keys = /* @__PURE__ */ keys("value");
+const _WATERFALL_LABELS: Keys = /* @__PURE__ */ keys("value:s");
 export const WATERFALL_KEYS: Keys = /* @__PURE__ */ keys(
-  "axis clip connectors description facet fall id inspect itemKey label labels* legend measure orient panel partial* pick rise selected* tooltip* totalColor unselected* x y zIndex",
+  "axis:s clip:sb connectors:b description:sb facet:s fall:s id:s inspect:b itemKey:s label:s labels*:bo legend:b measure:s orient:s panel:s partial*:o pick:b rise:s selected*:o tooltip*:o totalColor:s unselected*:o x:s y:s zIndex:n",
   _WATERFALL_LABELS,
   _LOOK,
   _LOOK,
   _MARK_TOOLTIP,
   _LOOK,
 );
-const _ANIMATION_SPEC: Keys = /* @__PURE__ */ keys("duration easing values");
-const _BASEMAP_ATTRIBUTION: Keys = /* @__PURE__ */ keys("text url");
+const _ANIMATION_SPEC: Keys = /* @__PURE__ */ keys("duration:n easing:s values:b");
+const _BASEMAP_ATTRIBUTION: Keys = /* @__PURE__ */ keys("text:s url:s");
 const _BASEMAP_SPEC: Keys = /* @__PURE__ */ keys(
-  "attribution* crossOrigin darkTiles fitMaxZoom maxZoom minZoom referrerPolicy subdomains tileSize tiles",
+  "attribution*:o crossOrigin:sz darkTiles:s fitMaxZoom:n maxZoom:n minZoom:n referrerPolicy:s subdomains:ls tileSize:n tiles:s",
   _BASEMAP_ATTRIBUTION,
 );
-const _CAMERA_SPEC: Keys = /* @__PURE__ */ keys("azimuth elevation perspective zoom");
-const _CHART_KEYS_DRILL_ROOT: Keys = /* @__PURE__ */ keys("panels");
-const _CHART_KEYS_FIELDS_EACH_LINK_TEXT: Keys = /* @__PURE__ */ keys("|field|value");
+const _CAMERA_SPEC: Keys = /* @__PURE__ */ keys("azimuth:n elevation:n perspective:b zoom:n");
+const _CHART_KEYS_DRILL_ROOT: Keys = /* @__PURE__ */ keys("panels:o");
+const _CHART_KEYS_FIELDS_EACH_LINK_TEXT: Keys = /* @__PURE__ */ keys("|field:s|value:b");
 const _FIELD_LINK: Keys = /* @__PURE__ */ keys(
-  "text* url*",
+  "text*:lso url*:slso",
   _CHART_KEYS_FIELDS_EACH_LINK_TEXT,
   _CHART_KEYS_FIELDS_EACH_LINK_TEXT,
 );
 const _CHART_KEYS_FIELDS_EACH_MAPPINGS: Keys = /* @__PURE__ */ keys(
-  "color text|value|between|regex",
+  "color:s text:s|value:sn|between:lnz|regex:s",
 );
-const _CHART_KEYS_FIELDS_EACH_MISSING: Keys = /* @__PURE__ */ keys("color text");
-const _THRESHOLD_STEP: Keys = /* @__PURE__ */ keys("color value");
-const _THRESHOLDS: Keys = /* @__PURE__ */ keys("base mode steps*", _THRESHOLD_STEP);
+const _CHART_KEYS_FIELDS_EACH_MISSING: Keys = /* @__PURE__ */ keys("color:s text:s");
+const _THRESHOLD_STEP: Keys = /* @__PURE__ */ keys("color:s value:n");
+const _THRESHOLDS: Keys = /* @__PURE__ */ keys("base:s mode:s steps*:lo", _THRESHOLD_STEP);
 const _FIELD_DISPLAY: Keys = /* @__PURE__ */ keys(
-  "description expectMissing format* includeMissingCategory label link* mappings* max min missing* several thresholds*",
+  "description:sb expectMissing:b format*:bo includeMissingCategory:b label:sb link*:bo mappings*:blo max:nb min:nb missing*:sbo several:sb thresholds*:bo",
   _FORMAT,
   _FIELD_LINK,
   _CHART_KEYS_FIELDS_EACH_MAPPINGS,
   _CHART_KEYS_FIELDS_EACH_MISSING,
   _THRESHOLDS,
 );
-const _FIELD_MATCH: Keys = /* @__PURE__ */ keys("field kind regex table");
+const _FIELD_MATCH: Keys = /* @__PURE__ */ keys("field:sls kind:sls regex:s table:so");
 const _FIELD_RULE: Keys = /* @__PURE__ */ keys(
-  "description expectMissing format* includeMissingCategory label link* mappings* match* max min missing* several thresholds*",
+  "description:sb expectMissing:b format*:bo includeMissingCategory:b label:sb link*:bo mappings*:blo match*:so max:nb min:nb missing*:sbo several:sb thresholds*:bo",
   _FORMAT,
   _FIELD_LINK,
   _CHART_KEYS_FIELDS_EACH_MAPPINGS,
@@ -922,9 +973,9 @@ const _FIELD_RULE: Keys = /* @__PURE__ */ keys(
   _CHART_KEYS_FIELDS_EACH_MISSING,
   _THRESHOLDS,
 );
-const _CHART_KEYS_FIELDS: Keys = /* @__PURE__ */ record(_FIELD_DISPLAY, _FIELD_RULE);
+const _CHART_KEYS_FIELDS: Keys = /* @__PURE__ */ record("o", _FIELD_DISPLAY, _FIELD_RULE);
 const _CHART_KEYS_GUIDES_STYLE: Keys = /* @__PURE__ */ keys(
-  "tickLabel*|legendLabel* legendTitle*|axisLine* axisTitle* grid* tick*|legendTitle tick",
+  "tickLabel*:o|legendLabel*:o legendTitle*:o|axisLine*:o axisTitle*:o grid*:o tick*:o|legendTitle tick",
   _TEXT_STYLE,
   _TEXT_STYLE,
   _TEXT_STYLE,
@@ -933,9 +984,12 @@ const _CHART_KEYS_GUIDES_STYLE: Keys = /* @__PURE__ */ keys(
   _STROKE_STYLE,
   _STROKE_STYLE,
 );
-const _CHART_KEYS_GUIDES_TITLE: Keys = /* @__PURE__ */ keys("|style* text|label", _TEXT_STYLE);
+const _CHART_KEYS_GUIDES_TITLE: Keys = /* @__PURE__ */ keys(
+  "|style*:o text:s|label:s",
+  _TEXT_STYLE,
+);
 const _CHART_KEYS_GUIDES_AXIS: Keys = /* @__PURE__ */ keys(
-  "format* grid* id labels* layers* line place* repeat room* scale show style* tick* ticks* title* type",
+  "format*:of grid*:bo id:s labels*:bo layers*:lo line:b place*:o repeat:s room*:no scale:s show:b style*:o tick*:bo ticks*:nof title*:slso type:s",
   _FORMAT,
   _GRID_LINES_SPEC,
   _AXIS_LABELS_SPEC,
@@ -948,7 +1002,7 @@ const _CHART_KEYS_GUIDES_AXIS: Keys = /* @__PURE__ */ keys(
   _AXIS_TITLE_SPEC,
 );
 const _CHART_KEYS_GUIDES_COLORBAR: Keys = /* @__PURE__ */ keys(
-  "format* id labels* layers* length place* scale* show style* thickness tick* ticks* title* type",
+  "format*:of id:s labels*:bo layers*:lo length:n place*:o scale*:o show:b style*:o thickness:n tick*:bo ticks*:nof title*:so type:s",
   _FORMAT,
   _TICK_LABELS_SPEC,
   _COLORBAR_LAYERS,
@@ -960,7 +1014,7 @@ const _CHART_KEYS_GUIDES_COLORBAR: Keys = /* @__PURE__ */ keys(
   _LEGEND_TITLE_SPEC,
 );
 const _LEGEND_GUIDE_SPEC: Keys = /* @__PURE__ */ keys(
-  "action columns entries* exclude* id include* maxShare order panel place* room* rows show style* swatches title* type",
+  "action:sb columns:n entries*:lo exclude*:lo id:s include*:lo maxShare:n order:s panel:s place*:o room*:no rows:n show:b style*:o swatches:s title*:so type:s",
   _LEGEND_ENTRY_SPEC,
   _SCALE_REF,
   _SCALE_REF,
@@ -973,7 +1027,7 @@ const _CHART_KEYS_GUIDES: Keys = /* @__PURE__ */ tagged(
   "type",
   "axis colorbar legend",
   /* @__PURE__ */ keys(
-    "id place* show style* title* type|action columns entries* exclude* include* maxShare order panel room* rows swatches|format* grid* labels* layers* line repeat room scale* tick* ticks*|format labels layers length scale thickness tick ticks",
+    "id:s place*:o show:b style*:o title*:solso type:s|action:sb columns:n entries*:lo exclude*:lo include*:lo maxShare:n order:s panel:s room*:no rows:n swatches:s|format*:of grid*:bo labels*:bo layers*:lo line:b repeat:s room scale*:so tick*:bo ticks*:nof|format labels layers length:n scale thickness:n tick ticks",
     _PLACE,
     _CHART_KEYS_GUIDES_STYLE,
     _CHART_KEYS_GUIDES_TITLE,
@@ -993,27 +1047,27 @@ const _CHART_KEYS_GUIDES: Keys = /* @__PURE__ */ tagged(
   _CHART_KEYS_GUIDES_COLORBAR,
   _LEGEND_GUIDE_SPEC,
 );
-const _CHART_KEYS_INSPECTION_WITHIN: Keys = /* @__PURE__ */ keys("|milliseconds|px");
-const _CHART_KEYS_INSPECTION_NEAREST: Keys = /* @__PURE__ */ keys("mode within*", _BAR_WIDTH);
+const _CHART_KEYS_INSPECTION_WITHIN: Keys = /* @__PURE__ */ keys("|milliseconds:n|px:n");
+const _CHART_KEYS_INSPECTION_NEAREST: Keys = /* @__PURE__ */ keys("mode:s within*:o", _BAR_WIDTH);
 const _CHART_KEYS_INSPECTION_NEAREST_X: Keys = /* @__PURE__ */ keys(
-  "mode snap within*",
+  "mode:s snap:s within*:no",
   _AREA_CONTINUITY_MAX_GAP,
 );
 const _CHART_KEYS_INSPECTION: Keys = /* @__PURE__ */ tagged(
   "mode",
   "nearest nearest-x nearest-y",
-  /* @__PURE__ */ keys("mode snap within*", _CHART_KEYS_INSPECTION_WITHIN),
+  /* @__PURE__ */ keys("mode:s snap:s within*:no", _CHART_KEYS_INSPECTION_WITHIN),
   _CHART_KEYS_INSPECTION_NEAREST,
   _CHART_KEYS_INSPECTION_NEAREST_X,
   _CHART_KEYS_INSPECTION_NEAREST_X,
 );
-const _BRUSH_ACTION: Keys = /* @__PURE__ */ keys("shape type zoom");
-const _PAN_ACTION: Keys = /* @__PURE__ */ keys("axes step type");
-const _ZOOM_ACTION: Keys = /* @__PURE__ */ keys("axes factor type");
+const _BRUSH_ACTION: Keys = /* @__PURE__ */ keys("shape:s type:s zoom:b");
+const _PAN_ACTION: Keys = /* @__PURE__ */ keys("axes:s step:ln type:s");
+const _ZOOM_ACTION: Keys = /* @__PURE__ */ keys("axes:s factor:n type:s");
 const _CHART_KEYS_INTERACTION_BINDINGS_ACTION: Keys = /* @__PURE__ */ tagged(
   "type",
   "brush clearBrush cursor editBrush moveItem orbit pageScroll pan reset zoom",
-  /* @__PURE__ */ keys("type|axes step|axes factor|shape zoom"),
+  /* @__PURE__ */ keys("type:s|axes:s step:ln|axes factor:n|shape:s zoom:b"),
   _BRUSH_ACTION,
   _IDENTITY_SCALE_SPEC,
   _IDENTITY_SCALE_SPEC,
@@ -1025,14 +1079,14 @@ const _CHART_KEYS_INTERACTION_BINDINGS_ACTION: Keys = /* @__PURE__ */ tagged(
   _IDENTITY_SCALE_SPEC,
   _ZOOM_ACTION,
 );
-const _DOUBLE_CLICK_GESTURE: Keys = /* @__PURE__ */ keys("modifiers type");
-const _DRAG_GESTURE: Keys = /* @__PURE__ */ keys("button modifiers pointer type");
-const _KEY_GESTURE: Keys = /* @__PURE__ */ keys("key modifiers type");
-const _WHEEL_GESTURE: Keys = /* @__PURE__ */ keys("axis focused modifiers type");
+const _DOUBLE_CLICK_GESTURE: Keys = /* @__PURE__ */ keys("modifiers:ls type:s");
+const _DRAG_GESTURE: Keys = /* @__PURE__ */ keys("button:n modifiers:ls pointer:s type:s");
+const _KEY_GESTURE: Keys = /* @__PURE__ */ keys("key:s modifiers:ls type:s");
+const _WHEEL_GESTURE: Keys = /* @__PURE__ */ keys("axis:s focused:b modifiers:ls type:s");
 const _CHART_KEYS_INTERACTION_BINDINGS_GESTURE: Keys = /* @__PURE__ */ tagged(
   "type",
   "doubleClick drag key pinch wheel",
-  /* @__PURE__ */ keys("modifiers type|axis focused|button pointer|key"),
+  /* @__PURE__ */ keys("modifiers:ls type:s|axis:s focused:b|button:n pointer:s|key:s"),
   _DOUBLE_CLICK_GESTURE,
   _DRAG_GESTURE,
   _KEY_GESTURE,
@@ -1040,42 +1094,44 @@ const _CHART_KEYS_INTERACTION_BINDINGS_GESTURE: Keys = /* @__PURE__ */ tagged(
   _WHEEL_GESTURE,
 );
 const _CHART_KEYS_INTERACTION_BINDINGS: Keys = /* @__PURE__ */ keys(
-  "action* gesture*",
+  "action*:o gesture*:o",
   _CHART_KEYS_INTERACTION_BINDINGS_ACTION,
   _CHART_KEYS_INTERACTION_BINDINGS_GESTURE,
 );
-const _BRUSH_OPTIONS: Keys = /* @__PURE__ */ keys("clear edit shape");
-const _MISSING_CATEGORY: Keys = /* @__PURE__ */ keys("missing");
+const _BRUSH_OPTIONS: Keys = /* @__PURE__ */ keys("clear:sb edit:b shape:s");
+const _MISSING_CATEGORY: Keys = /* @__PURE__ */ keys("missing:s");
 const _CHART_KEYS_INTERACTION_CLICKABLE: Keys = /* @__PURE__ */ keys(
-  "item* mark series* table where",
+  "item*:lsnzoln mark:s series*:szo table:s where:snbzolsnbzlsnbzl",
   _MISSING_CATEGORY,
   _SERIES_PAIR,
 );
-const _CHART_KEYS_INTERACTION_LIMITS_X_EDGE: Keys = /* @__PURE__ */ keys("hysteresis threshold");
+const _CHART_KEYS_INTERACTION_LIMITS_X_EDGE: Keys = /* @__PURE__ */ keys(
+  "hysteresis:n threshold:n",
+);
 const _SCALE_LIMITS_SPEC: Keys = /* @__PURE__ */ keys(
-  "edge* extent",
+  "edge*:bo extent:lnz",
   _CHART_KEYS_INTERACTION_LIMITS_X_EDGE,
 );
-const _CHART_KEYS_INTERACTION_LIMITS_Y_AXES: Keys = /* @__PURE__ */ record(_SCALE_LIMITS_SPEC);
+const _CHART_KEYS_INTERACTION_LIMITS_Y_AXES: Keys = /* @__PURE__ */ record("o", _SCALE_LIMITS_SPEC);
 const _VIEW_LIMITS_SPEC: Keys = /* @__PURE__ */ keys(
-  "x* y* yAxes* yRight*",
+  "x*:o y*:o yAxes*:o yRight*:o",
   _SCALE_LIMITS_SPEC,
   _SCALE_LIMITS_SPEC,
   _CHART_KEYS_INTERACTION_LIMITS_Y_AXES,
   _SCALE_LIMITS_SPEC,
 );
-const _CURSOR_SYNC_SPEC: Keys = /* @__PURE__ */ keys("group panel scale snap tooltip");
-const _CURSOR_SHOW_SPEC: Keys = /* @__PURE__ */ keys("snap tooltip");
-const _SELECTION_SYNC_SPEC: Keys = /* @__PURE__ */ keys("group panel scale");
+const _CURSOR_SYNC_SPEC: Keys = /* @__PURE__ */ keys("group:s panel:s scale:s snap:s tooltip:b");
+const _CURSOR_SHOW_SPEC: Keys = /* @__PURE__ */ keys("snap:s tooltip:b");
+const _SELECTION_SYNC_SPEC: Keys = /* @__PURE__ */ keys("group:s panel:s scale:s");
 const _SYNC_SPEC: Keys = /* @__PURE__ */ keys(
-  "cursor* panels* selection* viewport*",
+  "cursor*:so panels*:bo selection*:so viewport*:so",
   _CURSOR_SYNC_SPEC,
   _CURSOR_SHOW_SPEC,
   _SELECTION_SYNC_SPEC,
   _SELECTION_SYNC_SPEC,
 );
 const _INTERACTION_CONFIG: Keys = /* @__PURE__ */ keys(
-  "bindings* brush* clickable* drag limits* pan rotate select sync* toolbar zoom",
+  "bindings*:lo brush*:so clickable*:bflo drag:b limits*:o pan:sb rotate:b select:sb sync*:so toolbar:b zoom:sb",
   _CHART_KEYS_INTERACTION_BINDINGS,
   _BRUSH_OPTIONS,
   _CHART_KEYS_INTERACTION_CLICKABLE,
@@ -1083,7 +1139,7 @@ const _INTERACTION_CONFIG: Keys = /* @__PURE__ */ keys(
   _SYNC_SPEC,
 );
 const _LEGEND_OPTIONS_SPEC: Keys = /* @__PURE__ */ keys(
-  "action columns entries* exclude* include* maxShare order place* room* rows style* swatches title*",
+  "action:sb columns:n entries*:lo exclude*:lo include*:lo maxShare:n order:s place*:o room*:no rows:n style*:o swatches:s title*:so",
   _LEGEND_ENTRY_SPEC,
   _SCALE_REF,
   _SCALE_REF,
@@ -1092,12 +1148,14 @@ const _LEGEND_OPTIONS_SPEC: Keys = /* @__PURE__ */ keys(
   _LEGEND_STYLES,
   _LEGEND_TITLE_SPEC,
 );
-const _PROJECTION_SPEC: Keys = /* @__PURE__ */ keys("centralMeridian fit parallels type");
-const _CHART_KEYS_SCALES_EACH_MAP: Keys = /* @__PURE__ */ record(undefined, _SERIES_PAIR);
-const _CHART_KEYS_SCALES_EACH_SCOPE: Keys = /* @__PURE__ */ keys("|by layout|panels");
-const _CHANNEL_SCALE_SPEC: Keys = /* @__PURE__ */ keys("clamp domain range type");
+const _PROJECTION_SPEC: Keys = /* @__PURE__ */ keys(
+  "centralMeridian:n fit:slln parallels:ln type:s",
+);
+const _CHART_KEYS_SCALES_EACH_MAP: Keys = /* @__PURE__ */ record("snln", undefined, _SERIES_PAIR);
+const _CHART_KEYS_SCALES_EACH_SCOPE: Keys = /* @__PURE__ */ keys("|by:s layout:s|panels:ls");
+const _CHANNEL_SCALE_SPEC: Keys = /* @__PURE__ */ keys("clamp:b domain:ln range:lsn type:s");
 const _CHART_KEYS_SCALES_EACH_LINEAR_TIME: Keys = /* @__PURE__ */ keys(
-  "domain nice order padding* scope* tooltipFormat* type zero",
+  "domain:lsnz nice:b order:s padding*:sno scope*:so tooltipFormat*:of type:s zero:b",
   _BAR_WIDTH,
   _CHART_KEYS_SCALES_EACH_SCOPE,
   _FORMAT,
@@ -1106,7 +1164,7 @@ const _CHART_KEYS_SCALES_EACH_LINEAR: Keys = /* @__PURE__ */ tagged(
   "type",
   "sqrt time",
   /* @__PURE__ */ keys(
-    "domain type|clamp range|nice order padding* scope* tooltipFormat* zero",
+    "domain:lsnz type:s|clamp:b range:lsn|nice:b order:s padding*:sno scope*:so tooltipFormat*:of zero:b",
     _BAR_WIDTH,
     _CHART_KEYS_SCALES_EACH_SCOPE,
     _FORMAT,
@@ -1115,7 +1173,7 @@ const _CHART_KEYS_SCALES_EACH_LINEAR: Keys = /* @__PURE__ */ tagged(
   _CHART_KEYS_SCALES_EACH_LINEAR_TIME,
 );
 const _ORDINAL_SCALE_SPEC: Keys = /* @__PURE__ */ keys(
-  "domain* map* scope type unknown",
+  "domain*:lszo map*:ollsnol scope:s type:s unknown:snln",
   _SERIES_PAIR,
   _CHART_KEYS_SCALES_EACH_MAP,
 );
@@ -1123,7 +1181,7 @@ const _CHART_KEYS_SCALES_EACH: Keys = /* @__PURE__ */ tagged(
   "type",
   "identity linear log ordinal sqrt time",
   /* @__PURE__ */ keys(
-    "domain* type|clamp range|map* scope* unknown|nice order padding* scope tooltipFormat* zero",
+    "domain*:lsnzo type:s|clamp:b range:lsn|map*:ollsnol scope*:so unknown:snln|nice:b order:s padding*:sno scope tooltipFormat*:of zero:b",
     _SERIES_PAIR,
     _CHART_KEYS_SCALES_EACH_MAP,
     _CHART_KEYS_SCALES_EACH_SCOPE,
@@ -1137,17 +1195,19 @@ const _CHART_KEYS_SCALES_EACH: Keys = /* @__PURE__ */ tagged(
   _CHANNEL_SCALE_SPEC,
   _CHART_KEYS_SCALES_EACH_LINEAR_TIME,
 );
-const _CHART_KEYS_SCALES: Keys = /* @__PURE__ */ record(_CHART_KEYS_SCALES_EACH);
-const _ITEM_REFERENCE: Keys = /* @__PURE__ */ keys("item* mark", _MISSING_CATEGORY);
-const _SERIES_REFERENCE: Keys = /* @__PURE__ */ keys("mark series*", _SERIES_PAIR);
-const _BRUSH_SELECTION: Keys = /* @__PURE__ */ keys("kind lasso panel x y yScale");
-const _ITEM_SELECTION: Keys = /* @__PURE__ */ keys("items* kind", _ITEM_REFERENCE);
-const _SERIES_SELECTION: Keys = /* @__PURE__ */ keys("kind series*", _SERIES_REFERENCE);
+const _CHART_KEYS_SCALES: Keys = /* @__PURE__ */ record("o", _CHART_KEYS_SCALES_EACH);
+const _ITEM_REFERENCE: Keys = /* @__PURE__ */ keys("item*:lsnzoln mark:s", _MISSING_CATEGORY);
+const _SERIES_REFERENCE: Keys = /* @__PURE__ */ keys("mark:s series*:szo", _SERIES_PAIR);
+const _BRUSH_SELECTION: Keys = /* @__PURE__ */ keys(
+  "kind:s lasso:zlln panel:s x:zln y:zln yScale:s",
+);
+const _ITEM_SELECTION: Keys = /* @__PURE__ */ keys("items*:lso kind:s", _ITEM_REFERENCE);
+const _SERIES_SELECTION: Keys = /* @__PURE__ */ keys("kind:s series*:lso", _SERIES_REFERENCE);
 const _CHART_SELECTION: Keys = /* @__PURE__ */ tagged(
   "kind",
   "brush items series",
   /* @__PURE__ */ keys(
-    "kind|lasso panel x y yScale|items*|series*",
+    "kind:s|lasso:zlln panel:s x:zln y:zln yScale:s|items*:lso|series*:lso",
     _ITEM_REFERENCE,
     _SERIES_REFERENCE,
   ),
@@ -1156,13 +1216,13 @@ const _CHART_SELECTION: Keys = /* @__PURE__ */ tagged(
   _SERIES_SELECTION,
 );
 const _PAINT_STYLE: Keys = /* @__PURE__ */ keys(
-  "dash fill fillOpacity opacity stroke strokeOpacity strokeWidth",
+  "dash:sln fill:s fillOpacity:n opacity:n stroke:s strokeOpacity:n strokeWidth:n",
 );
-const _CHART_KEYS_THEME_STYLE_LINE: Keys = /* @__PURE__ */ keys("strokeWidth");
-const _PLOT_STYLE: Keys = /* @__PURE__ */ keys("fill stroke strokeWidth");
-const _CHART_KEYS_THEME_STYLE_TOOLTIP: Keys = /* @__PURE__ */ keys("fill stroke");
+const _CHART_KEYS_THEME_STYLE_LINE: Keys = /* @__PURE__ */ keys("strokeWidth:n");
+const _PLOT_STYLE: Keys = /* @__PURE__ */ keys("fill:s stroke:s strokeWidth:n");
+const _CHART_KEYS_THEME_STYLE_TOOLTIP: Keys = /* @__PURE__ */ keys("fill:s stroke:s");
 const _STYLE_ROLES: Keys = /* @__PURE__ */ keys(
-  "axisLine* axisTitle* bar* brush* crosshair* grid* inspectionOutline* legendLabel* legendTitle* line* panelTitle* plot* text* tick* tickLabel* title* tooltip*",
+  "axisLine*:o axisTitle*:o bar*:o brush*:o crosshair*:o grid*:o inspectionOutline*:o legendLabel*:o legendTitle*:o line*:o panelTitle*:o plot*:o text*:o tick*:o tickLabel*:o title*:o tooltip*:o",
   _STROKE_STYLE,
   _TEXT_STYLE,
   _SEGMENT_CAPS_FROM_CONDITION_OTHERWISE_DOT,
@@ -1182,36 +1242,37 @@ const _STYLE_ROLES: Keys = /* @__PURE__ */ keys(
   _CHART_KEYS_THEME_STYLE_TOOLTIP,
 );
 const _THEME_TOKENS: Keys = /* @__PURE__ */ keys(
-  "axis background diverging fall grid muted palette rise sequential text",
+  "axis:s background:s diverging:ls fall:s grid:s muted:s palette:ls rise:s sequential:ls text:s",
 );
 const _THEME_SPEC: Keys = /* @__PURE__ */ keys(
-  "extends style* tokens*",
+  "extends:s style*:o tokens*:o",
   _STYLE_ROLES,
   _THEME_TOKENS,
 );
 const _TITLE_SPEC: Keys = /* @__PURE__ */ keys(
-  "maxLines place* style* text",
+  "maxLines:n place*:o style*:o text:s",
   _AXIS_PLACE,
   _TEXT_STYLE,
 );
-const _TOOLTIP_SPEC: Keys = /* @__PURE__ */ keys("axisLabels heading pin");
-const _VIEW_STATE: Keys = /* @__PURE__ */ keys("x y yAxes yRight");
-const _CHART_KEYS_VIEWPORT_PANELS: Keys = /* @__PURE__ */ record(_VIEW_STATE);
+const _TOOLTIP_SPEC: Keys = /* @__PURE__ */ keys("axisLabels:b heading:b pin:sb");
+const _VIEW_STATE: Keys = /* @__PURE__ */ keys("x:zln y:zln yAxes:o yRight:zln");
+const _CHART_KEYS_VIEWPORT_PANELS: Keys = /* @__PURE__ */ record("o", _VIEW_STATE);
 const _VIEWPORT_STATE: Keys = /* @__PURE__ */ keys(
-  "|x y yAxes yRight|panels*",
+  "|x:zln y:zln yAxes:o yRight:zln|panels*:o",
   _CHART_KEYS_VIEWPORT_PANELS,
 );
-const _CHART_KEYS_VISIBILITY_PANELS_EACH: Keys = /* @__PURE__ */ keys("hidden shown");
+const _CHART_KEYS_VISIBILITY_PANELS_EACH: Keys = /* @__PURE__ */ keys("hidden:ls shown:ls");
 const _CHART_KEYS_VISIBILITY_PANELS: Keys = /* @__PURE__ */ record(
+  "o",
   _CHART_KEYS_VISIBILITY_PANELS_EACH,
 );
 const _VISIBILITY_STATE: Keys = /* @__PURE__ */ keys(
-  "hidden panels*",
+  "hidden:ls panels*:o",
   _CHART_KEYS_VISIBILITY_PANELS,
 );
-const _CHART_KEYS_X_SEAMS: Keys = /* @__PURE__ */ keys("minSpacing");
+const _CHART_KEYS_X_SEAMS: Keys = /* @__PURE__ */ keys("minSpacing:n");
 const _X_AXIS_CONFIG: Keys = /* @__PURE__ */ keys(
-  "breaks domain format* grid* nice order padding* place* repeat room* scope* seams* show style* ticks* title* tooltipFormat* type zero",
+  "breaks:o domain:lsnz format*:of grid*:bo nice:b order:s padding*:sno place*:o repeat:s room*:no scope*:so seams*:bo show:b style*:o ticks*:nof title*:slso tooltipFormat*:of type:s zero:b",
   _FORMAT,
   _GRID_LINES_SPEC,
   _BAR_WIDTH,
@@ -1225,7 +1286,7 @@ const _X_AXIS_CONFIG: Keys = /* @__PURE__ */ keys(
   _FORMAT,
 );
 const _Y_AXIS_OPTIONS: Keys = /* @__PURE__ */ keys(
-  "domain format* grid* nice order padding* place* repeat room* scope* show style* ticks* title* tooltipFormat* type zero",
+  "domain:lsnz format*:of grid*:bo nice:b order:s padding*:sno place*:o repeat:s room*:no scope*:so show:b style*:o ticks*:nof title*:slso tooltipFormat*:of type:s zero:b",
   _FORMAT,
   _GRID_LINES_SPEC,
   _BAR_WIDTH,
@@ -1238,7 +1299,7 @@ const _Y_AXIS_OPTIONS: Keys = /* @__PURE__ */ keys(
   _FORMAT,
 );
 const _CHART_KEYS_Y_AXES: Keys = /* @__PURE__ */ keys(
-  "domain format* grid* name nice padding* place* repeat room* scope* show style* ticks* title* tooltipFormat* type zero",
+  "domain:ln format*:of grid*:bo name:s nice:b padding*:sno place*:o repeat:s room*:no scope*:so show:b style*:o ticks*:nof title*:slso tooltipFormat*:of type:s zero:b",
   _FORMAT,
   _GRID_LINES_SPEC,
   _BAR_WIDTH,
@@ -1251,7 +1312,7 @@ const _CHART_KEYS_Y_AXES: Keys = /* @__PURE__ */ keys(
   _FORMAT,
 );
 const _CHART_AXIS_OPTIONS: Keys = /* @__PURE__ */ keys(
-  "domain format* grid* nice order padding* repeat room* scope* show style* ticks* title* tooltipFormat* type zero",
+  "domain:lsnz format*:of grid*:bo nice:b order:s padding*:sno repeat:s room*:no scope*:so show:b style*:o ticks*:nof title*:slso tooltipFormat*:of type:s zero:b",
   _FORMAT,
   _GRID_LINES_SPEC,
   _BAR_WIDTH,
@@ -1262,16 +1323,21 @@ const _CHART_AXIS_OPTIONS: Keys = /* @__PURE__ */ keys(
   _AXIS_TITLE_SPEC,
   _FORMAT,
 );
+const _TICKS_SPEC: Keys = /* @__PURE__ */ keys(
+  "|count:n finest:sn|anchor:n every*:sno fiscal*:o|values:lsn",
+  _AXIS_LAYERS_TICKS_EVERY,
+  _FISCAL_SPEC,
+);
 const _CHART_KEYS_Z: Keys = /* @__PURE__ */ keys(
-  "domain format* grid* nice order padding* show ticks* title tooltipFormat* type zero",
+  "domain:lsnz format*:o grid*:bo nice:b order:s padding*:sno show:b ticks*:no title:s tooltipFormat*:o type:s zero:b",
   _FORMAT,
   _GRID_LINES_SPEC,
   _BAR_WIDTH,
-  _TICKS,
+  _TICKS_SPEC,
   _FORMAT,
 );
 export const CHART_KEYS: Keys = /* @__PURE__ */ keys(
-  "align animation* basemap* boxAspect camera* description drillRoot* errorMode facet fields* fonts guides* height inspection* interaction* legend* locale marks messages navigator omissionCaption onError padding* panels projection* renderTooltip renderer rowSelection scales* selection* theme* timeZone title* tooltip* viewport* visibility* weekStart width x* y* yAxes* yRight* z*",
+  "align:o animation*:bo basemap*:o boxAspect:ln camera*:o description:s drillRoot*:szolsz errorMode:s facet:o fields*:olo fonts:o guides*:lo height:n inspection*:bo interaction*:o legend*:bo locale:s marks:lo messages:o navigator:o omissionCaption:b onError:f padding*:no panels:o projection*:so renderTooltip:f renderer:s rowSelection:o scales*:o selection*:zo theme*:so timeZone:s title*:so tooltip*:bo viewport*:o visibility*:o weekStart:s width:n x*:o y*:o yAxes*:lo yRight*:o z*:o",
   _ANIMATION_SPEC,
   _BASEMAP_SPEC,
   _CAMERA_SPEC,
@@ -1297,10 +1363,10 @@ export const CHART_KEYS: Keys = /* @__PURE__ */ keys(
   _CHART_KEYS_Z,
 );
 export const PDF_KEYS: Keys = /* @__PURE__ */ keys(
-  "fallback fonts language margin missingGlyph orientation pageSize report subject title",
+  "fallback:ls fonts:o language:s margin:n missingGlyph:s orientation:s pageSize:s report:b subject:s title:s",
 );
 export const SNAPSHOT_KEYS: Keys = /* @__PURE__ */ keys(
-  "fonts height idPrefix locale timeZone width",
+  "fonts:o height:n idPrefix:s locale:s timeZone:s width:n",
 );
 
 /** Each mark function's keys, by its name. */

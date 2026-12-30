@@ -13,7 +13,7 @@ from types import MappingProxyType
 from typing import Any, Literal, TypedDict
 
 from ._data import listlike
-from ._errors import ChartError, Role, finite, listed, placed, refuses, shown
+from ._errors import ChartError, Role, finite, listed, placed, refuses, shown, unknown_key
 
 ThemeName = Literal["light", "dark", "high-contrast", "high-contrast-dark", "auto"]
 THEME_NAMES = ("light", "dark", "high-contrast", "high-contrast-dark", "auto")
@@ -221,9 +221,7 @@ def _built(value: Any, kind: type[Any], role: str) -> Any:
         known = [f.name for f in fields(kind)]
         unknown = [key for key in value if key not in known]
         if unknown:
-            raise ChartError(
-                f"{role}: unknown key {shown(unknown[0])}; name one of {listed(known)}"
-            )
+            raise ChartError(f"{role}: {unknown_key(unknown[0], known, role)}")
         missing = [
             f.name
             for f in fields(kind)

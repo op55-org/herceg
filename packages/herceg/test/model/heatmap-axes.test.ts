@@ -768,10 +768,9 @@ describe("gaps between cells", () => {
     }
     for (const [gap, received] of [
       [-1, "-1"],
-      ["4", '"4"'],
       [Number.POSITIVE_INFINITY, "Infinity"],
-    ])
-      expect(() => grid(2, 2, gap as number)).toThrow(
+    ] as const)
+      expect(() => grid(2, 2, gap)).toThrow(
         `heatmap gap: expected a number of at least 0; received ${received}`,
       );
   });

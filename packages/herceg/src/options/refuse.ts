@@ -9,16 +9,20 @@
 // `origins`. This module says what either refuses, and why.
 
 import { ChartError } from "../spec/errors.ts";
-import { closest } from "./closest.ts";
-import { CHART_NAMES } from "./names.ts";
+import { likely } from "./closest.ts";
+import { received, takes, wrongKind } from "./kinds.ts";
 
 /**
- * The names of a function's options, space separated, with a space before
- * the first and after the last; and whose options they are: a chart's, or
- * a mark's reading rows of a table or its views ("rows") or of a table
- * alone ("table").
+ * The names of a function's options, each with the kinds of values it
+ * takes after a colon (see kinds.ts), space separated, with a space before the first
+ * and after the last; and whose options they are: a chart's, or a mark's
+ * reading rows of a table or its views ("rows") or of a table alone
+ * ("table").
  */
 export type Names = readonly [names: string, of?: "chart" | "rows" | "table"];
+
+/** The names alone. */
+export const listed = ([names]: Names): string[] => names.match(/\w+(?=:)/g) ?? [];
 
 /**
  * A mark's making, until its options are checked at every depth: the
@@ -38,27 +42,50 @@ const origins = /* @__PURE__ */ new WeakMap<object, Origin>();
 let writtenNames: ReadonlyMap<string, string> | undefined;
 
 /**
- * Refuses an option `names` does not have: a ChartError ("invalid-option")
- * at its name, whose message starts with `where` (a function's name, empty
- * for a chart's options) and corrects it, `otherwise` where no name is
- * close. Options given as undefined are options given.
+ * Refuses an option `names` does not have, or whose value is of a kind it
+ * does not take: a ChartError ("invalid-option") at its name, whose message
+ * starts with `where` (a function's name, empty for a chart's options) and
+ * corrects it, `otherwise` where no name is close. Options given as
+ * undefined are options given. Those held `at` a path are named within it.
  */
 export function refuseUnknown(
   where: string,
   options: object,
-  [names, of]: Names,
+  names: Names,
   otherwise = "remove it",
+  at = "",
 ): void {
   for (const name in options) {
-    if (!Object.hasOwn(options, name) || (!name.includes(" ") && names.includes(` ${name} `)))
-      continue;
+    if (!Object.hasOwn(options, name)) continue;
+    const kinds = names[0].split(` ${name}:`)[1]?.split(" ")[0];
+    const value = (options as Record<string, unknown>)[name];
+    if (kinds !== undefined && takes(kinds, value)) continue;
     const written = writtenNames?.get(name) ?? name;
     throw invalid(
       where,
-      pathName(written),
-      noSuch(written, names.trim().split(" "), of, otherwise),
+      at + pathName(written),
+      kinds === undefined
+        ? noSuch(written, listed(names), names[1], otherwise)
+        : wrongKind(kinds, value) +
+            (name === "color"
+              ? '; categories take theirs in the chart\'s scales: { color: { map: { EU: "blue" } } }'
+              : ""),
     );
   }
+}
+
+/** Refuses a chart's `marks` where none are given, or one of them is no mark. */
+export function refuseMarks(where: string, marks: unknown): void {
+  if (marks === undefined)
+    throw invalid(where, "marks", `${wrongKind("l", marks)}; give [line(data, { x, y })]`);
+  if (!Array.isArray(marks)) return;
+  const i = marks.findIndex((mark) => !mark?.spec);
+  if (i >= 0)
+    throw invalid(
+      where,
+      `marks[${i}]`,
+      `expected a mark; ${received(marks[i])}; ${marks[i] ? "make one, as line(data, { x, y }) does" : "leave it out, as [...].filter(Boolean) does"}`,
+    );
 }
 
 /** `mark`, made by `where` of `options`: its making waits for the full check (see `origins`). */
@@ -94,7 +121,8 @@ function copied(object: object, seen = new WeakMap<object, object>()): object {
 function isSettings(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null) return false;
   const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
+  // Of any realm (a frame's): its prototype is the last.
+  return prototype === null || Object.getPrototypeOf(prototype) === null;
 }
 
 /**
@@ -120,11 +148,12 @@ export function spelledAs<T>(written: ReadonlyMap<string, string>, make: () => T
  */
 export const REFUSAL = {
   origins,
-  refuseUnknown,
   invalid,
   noSuch,
   pathName,
-  chart: CHART_NAMES,
+  refuseMarks,
+  takes,
+  wrongKind,
 };
 export type Refusal = typeof REFUSAL;
 
@@ -159,21 +188,25 @@ export function pathName(name: string): string {
 
 /**
  * Why an option `name` is refused, of options `known` (of `of`'s, at the
- * top), and what to do: the name likely meant, else `otherwise`.
+ * top), and what to do: what another library's name is here, the name
+ * likely meant, else `otherwise`.
  */
 export function noSuch(
   name: string,
-  known: Iterable<string>,
+  known: readonly string[],
   of: Names[1],
   otherwise: string,
 ): string {
   const what = of === "chart" ? "no such chart option" : "no such option";
-  // The right axis is yRight; a closer name (y) would mislead.
-  if (of === "chart" && name === "y2") return `${what}; did you mean "yRight"?`;
-  // Marks without `where` draw the rows of the data they are given.
+  // Marks draw the rows of the data they are given, in their order.
+  if (of === "rows" && name === "sort")
+    return `${what}; pass rowView(t, { sort }) as the data, with order: "rows" on the axis`;
   if (name === "where" && (of === "rows" || of === "table"))
     return `${what}; pass ${of === "rows" ? "rowView(t, { filter })" : "derive(t).filter(condition).table()"} as the data`;
-  const meant = closest(name, known);
+  if (of === "chart" && name === "onClick") return `${what}; use chart.on("click", listener)`;
+  if (of === "chart" && name === "options")
+    return `${what}; give its settings on the chart itself, beside marks`;
+  const meant = likely(name, known);
   // An attribute written in kebab case is answered in it.
   const spelled = name.includes("-")
     ? meant?.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)

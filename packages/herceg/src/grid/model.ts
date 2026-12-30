@@ -26,6 +26,8 @@ import { wholeTable } from "../encoding/channel-scales.ts";
 import { missingValue } from "../fields/values.ts";
 import type { SelectionLineage } from "../model/lineage-binding.ts";
 import type { LineageGrid, LineageKit } from "../model/lineage-kit.ts";
+import { GRID_MODEL_NAMES } from "../options/grid-names.ts";
+import { refuseUnknown } from "../options/refuse.ts";
 import {
   BaseGridModel,
   type Column,
@@ -1655,6 +1657,7 @@ export function createGridModel<
   T extends Schema = NoTables,
   R extends Schema = S,
 >(options: GridModelOptions<S, G, B, T, R>): GridModel<S, R> {
+  refuseUnknown("grid", options, GRID_MODEL_NAMES);
   return new GridModel(options);
 }
 

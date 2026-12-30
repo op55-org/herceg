@@ -66,7 +66,7 @@ export function nodeWriter(
   };
   if (!table && tooltip?.fields?.length) refuse("fields[0]", without);
   for (const list of ["content", "heading"] as const)
-    tooltip?.[list]?.forEach((part, i) => {
+    tooltip?.[list]?.forEach?.((part, i) => {
       const { field, label, measure } = part as {
         field?: string;
         label?: string;

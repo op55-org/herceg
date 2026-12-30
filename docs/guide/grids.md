@@ -408,7 +408,7 @@ import type { GridScales } from "herceg/grid";
 
 const scales = {
   heat: { type: "linear", range: ["#ffffff", "#c62828"] },
-  services: { type: "ordinal", domain: ["api", "web", "db"], map: { db: "#6a1b9a" } },
+  services: { domain: ["api", "web", "db"], map: { db: "#6a1b9a" } },
 } satisfies GridScales;
 
 const model = createGridModel({

@@ -70,7 +70,7 @@ categories. Two charts given the same scale color each value alike.
 
 ```ts
 const scales = {
-  color: { type: "ordinal", map: { "Site A": "#00ab41", Average: "#222222" } },
+  color: { map: { "Site A": "#00ab41", Average: "#222222" } },
 } as const;
 createChart(element, {
   scales,
@@ -87,7 +87,9 @@ hg.Chart(df, scales={"color": sites}, facet="region", facet_columns=3).line(
 hg.Chart(totals, scales={"color": sites}).bar(x="site", y="gain", color="site")
 ```
 
-| `{ type: "ordinal", ... }` (Python `hg.OrdinalScale`) | Means |
+A `map` makes a scale one of categories; without one, `type: "ordinal"` does.
+
+| Setting (Python `hg.OrdinalScale`) | Means |
 | --- | --- |
 | `map` | Outputs by value: colors, shapes, dashes, or numbers. Values left out take the theme's palette by their place in the domain. A record by category, or `[value, output]` entries, which name pairs too (Python: a dict, its keys categories or `hg.SeriesPair`). |
 | `domain` | The values in order, and only those; others take `unknown`. Legends list it whole, drawn or not. Default: the fields' values, dictionary order first, then first seen. `null` (Python `None`) places the [missing category](fields.md#missing-categories); the key `"null"` in `map` is the category of that name. |
@@ -102,7 +104,6 @@ field](marks.md#value-fields-split-by-a-series-field)).
 ```ts
 const scales = {
   color: {
-    type: "ordinal",
     domain: [{ field: "cost", value: "South" }, { field: "revenue", value: "North" }],
     map: [[{ field: "cost", value: "South" }, "#e0464f"]],
   },

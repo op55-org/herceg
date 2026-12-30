@@ -8,6 +8,7 @@
 
 import type { ChartAxisOptions } from "../guides/options.ts";
 import type { Mark } from "../marks/mark.ts";
+import { takes, wrongKind } from "../options/kinds.ts";
 import type { AxisSpec, ScaleScope } from "../spec/spec.ts";
 import type { AxisType } from "./axis.ts";
 
@@ -97,10 +98,13 @@ function settingsAt({ scale, path }: InstanceOf): string {
  */
 export function instanceType(
   marks: readonly Mark[],
-  declared: Pick<AxisSpec, "type" | "domain"> | undefined,
+  declared: (Pick<AxisSpec, "type" | "domain"> & { format?: unknown }) | undefined,
   where: InstanceOf,
 ): AxisType {
   const { scale } = where;
+  // Intl would pass it over in the first frame; the full check of options says what to write.
+  if (!takes("of", declared?.format))
+    throw new Error(`${settingsAt(where)}.format: ${wrongKind("of", declared!.format)}`);
   const channel = scale === "x" ? "x" : "y";
   const kinds = marks.map((mark) => mark.channelKind(channel));
   const banding = kinds.indexOf("category");
@@ -126,7 +130,9 @@ export function instanceType(
     if (domainEnds(declared?.domain)) throw unsuitedDomain(settingsAt(where), false);
     return "band";
   }
-  if (listedCategories(declared?.domain)) throw unsuitedDomain(settingsAt(where), true);
+  const domain = declared?.domain;
+  if (domain && !(domain.length === 2 && domain.every(Number.isFinite)))
+    throw unsuitedDomain(settingsAt(where), true);
   return declared?.type ?? (kinds.includes("time") ? "time" : "linear");
 }
 

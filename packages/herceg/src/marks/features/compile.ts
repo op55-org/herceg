@@ -232,7 +232,12 @@ function compile(
     }
     // Malformed first, for good, as the validator checks a spec before what it draws.
     const { scope } = spec as { scope?: unknown };
-    if (spec.type === "ordinal" && scope !== undefined && scope !== "chart" && scope !== "panel")
+    if (
+      (spec.type === "ordinal" || "map" in spec) &&
+      scope !== undefined &&
+      scope !== "chart" &&
+      scope !== "panel"
+    )
       throw new kit.ChartError({
         code: "invalid-option",
         path: `${scalePath(name)}.scope`,
@@ -261,9 +266,9 @@ function compile(
       continue;
     }
     const ordinal = spec as OrdinalScaleSpec;
-    if (ordinal.type !== "ordinal")
+    if (ordinal.type !== "ordinal" && (ordinal.type !== undefined || !map))
       throw new Error(
-        `chart ${scalePath(name)}: expected type: "ordinal", a scale of categories; marks place values on x, y, and yRight`,
+        `chart ${scalePath(name)}: expected map, or type: "ordinal", for a scale of categories; marks place values on x, y, and yRight`,
       );
     if (ordinal.scope === "panel") ofPanels.set(name, ordinal);
     else scaleOf(name, ordinal);

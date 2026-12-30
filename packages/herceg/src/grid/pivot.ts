@@ -34,6 +34,8 @@ import { type CompiledFields, SEVERAL } from "../fields/display.ts";
 import { columnDisplay } from "../fields/grid.ts";
 import type { FieldDisplays } from "../fields/rules.ts";
 import type { TimeZone } from "../format/zone.ts";
+import { PIVOT_MODEL_NAMES } from "../options/grid-names.ts";
+import { refuseUnknown } from "../options/refuse.ts";
 import type { NumberFormatSpec, TimeFormatSpec } from "../spec/guides.ts";
 import {
   type GridCellRead,
@@ -242,6 +244,9 @@ export type PivotGridModel<S extends Schema = Schema> = Omit<
 export function createPivotGridModel<S extends Schema, R extends string, P extends string, O>(
   options: PivotGridModelOptions<S, R, P, O>,
 ): PivotGridModel<S> {
+  // Looks of whole rows are refused as looks are compiled, which says where a pivot's go.
+  const { encode: _, ...taken } = options as { encode?: unknown };
+  refuseUnknown("pivot grid", taken, PIVOT_MODEL_NAMES);
   const { data, rowColumn, aggregates, valueFormat, ...rest } = options;
   const pivot = data as unknown as RowPivot;
   const layout = new PivotLayout(pivot, {

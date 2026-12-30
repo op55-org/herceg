@@ -248,10 +248,10 @@ function compile(kit: GuideKit, config: ChartConfig): CompiledGuides {
     if (
       !SCALES.includes(name as ScaleName) &&
       !["ordinal", "identity", "linear", "log", "time"].includes(scale?.type as string) &&
-      !(scale && "range" in scale)
+      !(scale && ("range" in scale || (scale.type === undefined && "map" in scale)))
     )
       throw new Error(
-        `chart scales.${name}: marks place values on x, y, and yRight; name one of those, or give type: "ordinal" for a scale of categories`,
+        `chart scales.${name}: marks place values on x, y, and yRight; name one of those, or give map, or type: "ordinal", for a scale of categories`,
       );
   for (const [name, scale] of Object.entries(scales ?? {})) note(scale, scalePath(name));
   checkSettings(kit, config);

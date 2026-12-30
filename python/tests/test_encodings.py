@@ -46,13 +46,13 @@ def test_colors_by_column_go_through_the_charts_color_scale():
 
 
 def test_ordinal_scales_are_scales_of_categories_and_position_scales_place_values():
-    with pytest.raises(TypeError, match="unexpected keyword argument 'nice'"):
+    with pytest.raises(TypeError, match="^OrdinalScale nice: no such option"):
         hg.OrdinalScale(nice=True)  # type: ignore[call-arg]
     with pytest.raises(
         hg.ChartError, match="OrdinalScale domain: a scale of categories' domain is"
     ):
         hg.OrdinalScale(domain=[1, 2])  # type: ignore[list-item]
-    with pytest.raises(TypeError, match="unexpected keyword argument 'map'"):
+    with pytest.raises(TypeError, match="^Scale map: no such option; .*hg.OrdinalScale"):
         hg.Scale(map={"A": "#000"})  # type: ignore[call-arg]
     with pytest.raises(hg.ChartError, match="Chart scales y: places values on an axis"):
         hg.Chart(SITES, scales={"y": hg.OrdinalScale()}).to_spec()

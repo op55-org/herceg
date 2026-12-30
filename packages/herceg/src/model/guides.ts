@@ -668,7 +668,10 @@ export function needsGuides(config: ChartConfig, plain?: ChartFields): boolean {
         bound?.y?.kind === "scale",
     ) ||
     Object.values(scales ?? {}).some(
-      (scale) => scale?.type !== "ordinal" && scale?.type !== "identity",
+      (scale) =>
+        scale?.type !== "ordinal" &&
+        scale?.type !== "identity" &&
+        (scale?.type || !(scale && "map" in scale)),
     ) ||
     [
       x,
