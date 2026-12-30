@@ -166,14 +166,13 @@ median less sensitive to when its library ran:
 - Every scenario's first round keeps the order the seed gives it, whatever
   rounds follow: the later rounds' orders are drawn after them all.
 
-The committed files were measured on 2026-12-28 and 29 at one commit. Each is
-one whole run of its suite, but for WebKit's: there eight scenarios, after a
-disturbed stretch, were run again for every library and replaced
-(`order.rerun` in `browser-webkit.json` lists them). Suites that other work
-on the machine disturbed longer were run again whole, and the later run is
-the one committed. In suites with a shuffled order, `order` holds the seed and the order
-planned. `pdf-fonts-size.json` is a one-off with its own
-date.
+The committed files were measured on the night of 2026-12-29 to 30 at one
+commit. Each is one whole run of its suite, but for `grid.json`: the browser
+closed during `grid-100k-trace-wheel`, which was run again for every library
+and replaced (`order.rerun` lists it). Firefox did not launch when its page
+loads first came up, so `startup-firefox.json` was run whole at the end. In
+suites with a shuffled order, `order` holds the seed and the order planned.
+`pdf-fonts-size.json` is a one-off with its own date.
 
 ### Input
 
@@ -400,24 +399,23 @@ and SVG, compositing) is not in them.
 - A pause before a short operation lets an otherwise idle CPU lower its
   clocks, and on machines that do, the operation can take several times
   longer than in a continuous stream of input. The committed results come
-  from an idle machine, and Herceg's hover rows there take 0.5-2.3 ms. In
-  one Chrome 157 session on the same Apple M6 they measured 1.9-2.7 ms
-  idle and 0.2-0.3 ms with a busy loop running beside the browser. The
-  same holds for live appends, grid mounts, filters, and selections of a
-  few milliseconds, in every library whose work is that light, while work
-  of tens of milliseconds hardly changes. On a machine others share,
-  the state changes in stretches of moves: a trace shows every part of a
-  move (dispatch, animation callbacks, style, paint, commit) about three
-  times slower in the slow stretches, the same work at another speed.
-  A library's main and WebGL-done runs show how far a median can depend on
-  when it ran, where neither page has a WebGL context to wait for: over
-  10 x 5,000 points they agree within 10% in Chrome, but in Firefox
-  Herceg's (3.3 and 1.0 ms), uPlot's (1.1 and 3.0 ms), and Chart.js's (1.3
-  and 5.1 ms) differ by a factor of three to four. Hover scenarios are timed
-  in rounds to lessen this (see "Run order").
-  Compare such figures only within one session, and a change to the
-  harness only with both versions alternating in one page or in pages
-  close together; see "Pointer interactions".
+  from an idle machine, and Herceg's hover rows there take 1.6-2.4 ms. In
+  one Chrome 157 session on the same Apple M6 they measured 1.9-2.7 ms idle
+  and 0.2-0.3 ms with a busy loop running beside the browser. The same holds
+  for live appends, grid mounts, filters, and selections of a few
+  milliseconds, in every library whose work is that light, while work of
+  tens of milliseconds hardly changes. On a machine others share, the state
+  changes in stretches of moves: a trace shows every part of a move
+  (dispatch, animation callbacks, style, paint, commit) about three times
+  slower in the slow stretches, the same work at another speed. A library's
+  main and WebGL-done runs show how far a median can depend on when it ran,
+  where neither page has a WebGL context to wait for: over 10 x 5,000 points
+  they agree within 4% in Chrome and 13% in Firefox, but over 10,000 scatter
+  points in Chrome Plotly's (7.2 and 12.9 ms) differ by nearly a factor of
+  two. Hover scenarios are timed in rounds to lessen this (see "Run order").
+  Compare such figures only within one session, and a change to the harness
+  only with both versions alternating in one page or in pages close
+  together; see "Pointer interactions".
 
 #### WebGL drawing finished
 
@@ -718,9 +716,10 @@ line at 100,000 rows. So that they do, the large-data configuration
 differs here for three:
 
 - ECharts draws without `sampling`, whose kinds take most breaks out.
-- Chart.js draws without decimation. The plugin needs parsing off, which
-  the points keep, but it takes most breaks out, and it thins each line at
-  times of its own, which a tooltip of all three would mix.
+- Chart.js draws without decimation. The plugin needs parsing off, which the
+  points keep, but it takes most breaks out, and it thins each line at times
+  of its own, which a tooltip of all three would mix. (In a one-off check
+  the 100,000-row case took 8.4 ms with it, most of the breaks gone.)
 - uPlot's lines have `pxAlign: 0`: aligned to pixels, as they are by
   default, it drops breaks narrower than one. It still thins each pixel
   column.
@@ -836,33 +835,31 @@ per-root setup is counted once per chart.
 ### First hover
 
 `npm run bench:first-hover` measures how long a chart's first tooltip takes
-while its interaction controller may still be loading
-(`src/first-hover/`). Each sample is a fresh page load, in headless Chrome
-with the frame rate limit off, of a production build split into chunks as
-an application's bundler would. The page mounts one line chart (two series
-of 1,440 minutes) or ten, and 0, 10, 25, 50, or 100 ms after
-`createChart` returns it asks the runner for a trusted move onto the first
-chart (`sinceMount` records the delay to the move's arrival, the runner's
-dispatch included). From the move's arrival, `drawn` runs to the tooltip's
-box being shown (a `MutationObserver`), `frame` to the animation frame
-after it, and `shown` to the end of the first frame whose pre-paint check
-saw the tooltip write series a's value under the pointer. Frames are
-checked from when the chart's `loading` settles (its interaction
-controller among what it loads), since no frame shows the tooltip before.
-In a separate check, drawing frames back to back from the move delayed
-loading by 13–19 ms at 0 ms, cold or slow. A sample in which a frame
-showed the tooltip before the checks began fails the run. `frame` is a
-scheduling diagnostic. After a frame that a trusted move started, Chrome
-often waits a display refresh before the next one (about 20 ms after
-`drawn`). Compare `shown` instead. In the committed results, with one
-chart and a 0 ms delay, its median is 20.4 ms cold and 22.6 ms warm, with
-the warm samples ranging from 3.2 to 23.4 ms. Caches are `cold` (HTTP
-cache off), `warm` (chunks cached), and `slow` (cold, with
-100 ms of latency per request and no bandwidth limit, Chrome's network
-emulation). `--baseline DIR` builds another herceg source tree into the
-same page for comparison; cases, and builds within each, run in a seeded
-order (`--order-seed`). Results report the median, p95, and p99 of 15
-samples (`--samples`).
+while its interaction controller may still be loading (`src/first-hover/`).
+Each sample is a fresh page load, in headless Chrome with the frame rate
+limit off, of a production build split into chunks as an application's
+bundler would. The page mounts one line chart (two series of 1,440 minutes)
+or ten, and 0, 10, 25, 50, or 100 ms after `createChart` returns it asks the
+runner for a trusted move onto the first chart (`sinceMount` records the
+delay to the move's arrival, the runner's dispatch included). From the
+move's arrival, `drawn` runs to the tooltip's box being shown (a
+`MutationObserver`), `frame` to the animation frame after it, and `shown` to
+the end of the first frame whose pre-paint check saw the tooltip write
+series a's value under the pointer. Frames are checked from when the chart's
+`loading` settles (its interaction controller among what it loads), since no
+frame shows the tooltip before. In a separate check, drawing frames back to
+back from the move delayed loading by 13–19 ms at 0 ms, cold or slow. A
+sample in which a frame showed the tooltip before the checks began fails the
+run. `frame` is a scheduling diagnostic. After a frame that a trusted move
+started, Chrome often waits a display refresh before the next one (about 20
+ms after `drawn`). Compare `shown` instead. In the committed results, with
+one chart and a 0 ms delay, its median is 19.7 ms cold and 23.0 ms warm,
+with the warm samples ranging from 2.9 to 24.0 ms. Caches are `cold` (HTTP
+cache off), `warm` (chunks cached), and `slow` (cold, with 100 ms of latency
+per request and no bandwidth limit, Chrome's network emulation). `--baseline
+DIR` builds another herceg source tree into the same page for comparison;
+cases, and builds within each, run in a seeded order (`--order-seed`).
+Results report the median, p95, and p99 of 15 samples (`--samples`).
 
 ### Pointer interactions
 
@@ -1005,12 +1002,16 @@ millisecond test compares the two builds' medians, not paired blocks: the
 crosshair's latency, 1.13 by its paired blocks, was 0.04 ms slower by its
 medians and not flagged (its work was).
 
-`results/interaction.json` compares `42580bea0` with `28133a0a8` in the same
-session. Ratios of candidate to baseline across the 30 sustained
-comparisons range from 0.92 to 1.06, and the gate flagged none. In quiet
-mode the 30 ratios range from 0.58 to 1.15, though individual blocks range
-from 0.22 to 4.60. The gate
-applies only to sustained input.
+`results/interaction.json` compares `a0ea21cd7` with `28133a0a8` in the same
+session. (The baseline tree was a plain copy inside the repository, for which
+the harness records the repository's own commit; the file's was corrected, its
+bundle hash being that of `28133a0a8`.) Ratios of candidate to baseline across
+the 30 sustained comparisons range from 0.71 to 1.18 (individual blocks from
+0.53 to 1.72). The gate flagged one, the sustained work of `pan-view-labels`:
+1.18, 1.34 against 1.58 ms. Repeated in the same quiet night with 12 blocks,
+that comparison read 1.00 (blocks from 0.79 to 1.07), 1.10 ms for both builds.
+In quiet mode the 30 ratios range from 0.60 to 1.07 (blocks from 0.34 to
+1.50). The gate applies only to sustained input.
 
 With other processes keeping about two cores busy, one engine measured
 against itself stays within 0.94–1.08 sustained and 0.84–1.22 quiet.
@@ -1143,7 +1144,7 @@ every grid, as a click after a pause meets them; they are not throughput.
 | Operation | Measures |
 | --- | --- |
 | `mount` | Create the grid from prepared native input, and from the shared columns (conversion included), to the first correct frame; destroy it. |
-| `scroll` | 40 steps of the scroll offset (a screen down, three rows down as a wheel does, three columns across, a screen down and columns across, or to the last row and back), each to its correct frame. Herceg scales scrolling above 8 million pixels of rows, so at 1M rows a scroll lands within one scaled pixel of the requested offset. |
+| `scroll` | 40 steps of the scroll offset (10 at 1M rows; a screen down, three rows down as a wheel does, three columns across, a screen down and columns across, or to the last row and back), each to its correct frame. Herceg scales scrolling above 8 million pixels of rows, so at 1M rows a scroll lands within one scaled pixel of the requested offset. |
 | `scroll-trace` | Three seconds with vsync of scrolling down at 3,000 px/s (and across at 1,500 px/s for `diagonal`), the offset set every frame; or (`wheel`) 50 px wheel events every 16 ms sent through the DevTools protocol on a fixed schedule. Frame intervals, dropped and long frames, incomplete frames (not showing the rows for the offset just before painting), and for wheel traces the events received and distance scrolled. |
 | `sort`, `filter` | From source order to the result, each sample from a reset grid; also the time inside the library's call. |
 | `select` | Under a sort, select one displayed row, or the first half of the rows in display order, and read the selection back. |
@@ -1208,19 +1209,18 @@ for the table before.
 ### Cells
 
 `cells` scenarios (100,000 x 20 and 1,000,000 x 20: mount, vertical and
-diagonal scroll steps and traces, and memory) draw more than text in five
-columns of the first screen (`src/grid/cells.ts`): bars from 0 on `n0`
-(within 0 to 1,000) and `n4` (within the extent of every row, 0
+diagonal scroll steps and traces, steps of three rows down, and memory) draw
+more than text in five columns of the first screen (`src/grid/cells.ts`): bars
+from 0 on `n0` (within 0 to 1,000) and `n4` (within the extent of every row, 0
 included), `c0`'s labels in chips filled by label ("active", "blocked"; a
-faint default otherwise) with black or white text by contrast, `n1`'s
-values as links to a URL made of the value (opening in a new tab), and a
-symbol before `n3`'s text (a triangle over 1,000, a circle otherwise).
-Every cell still writes its value's text; missing values write only
-that. Each frame's check compares what every cell draws (a bar's ends, a
-chip's fill, a link's URL, a symbol's shape) with the reference's, read
-from the DOM for the DOM grids and from what drawing was given for
-Glide's canvas, so a grid still drawing an earlier row's content is not
-counted as showing the frame.
+faint default otherwise) with black or white text by contrast, `n1`'s values
+as links to a URL made of the value (opening in a new tab), and a symbol
+before `n3`'s text (a triangle over 1,000, a circle otherwise). Every cell
+still writes its value's text; missing values write only that. Each frame's
+check compares what every cell draws (a bar's ends, a chip's fill, a link's
+URL, a symbol's shape) with the reference's, read from the DOM for the DOM
+grids and from what drawing was given for Glide's canvas, so a grid still
+drawing an earlier row's content is not counted as showing the frame.
 
 | Grid | How it draws cells |
 | --- | --- |

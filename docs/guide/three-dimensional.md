@@ -147,7 +147,7 @@ included. Lines are ribbons of constant screen width. Turning the camera
 uploads nothing. All the charts and subplots of a page share one WebGL
 context, and those drawing points of the same three columns on like axes
 share the upload of their coordinates; each surface and line layer has its
-own. For a 1001 × 1001 surface (a million cells), a turn takes about [0.6 ms to the frame and 4.2 ms through WebGL drawing](../comparison.md#3d-charts)
+own. For a 1001 × 1001 surface (a million cells), a turn takes about [0.4 ms to the frame and 3.9 ms through WebGL drawing](../comparison.md#3d-charts)
 in Chrome over its first ten frames; after some 20 frames the GPU raises
 its clock and a turn is drawn in about 1 ms. Edges are not antialiased.
 

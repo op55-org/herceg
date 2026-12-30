@@ -1074,7 +1074,7 @@ without a hold keeps them until the coverage is collected.
   aggregate works them out (sample deviations, quantiles by the
   documented rule, distinct finite values, first and last in order).
   Quantiles sort a touched group's selected values again, so a brush
-  step that touches every group reads every contributor (about 14 ms a
+  step that touches every group reads every contributor (about 24 ms a
   step for 1,000 groups of a million rows in Node). Where that is too
   slow, an index per partition relation would make it O(log) a changed
   row: each group's contributors sorted by value once (shared by channels

@@ -369,8 +369,9 @@ hg.contour(color=grid, x=xs, y=ys, thresholds=[0.1, 0.5, 0.9])  # lines of a 2D 
   range or the line's level; the keyboard reads bands in order and their
   regions one by one; the legend keys each band.
 - **Cost.** Tracing runs once per grid and thresholds; zooming projects it
-  again. A smooth 1,000 × 1,000 grid traces ten thresholds in about 14 ms;
-  uniform noise is the worst case (about 550 ms and 81 MiB).
+  again. A smooth 1,000 × 1,000 grid traces lines at ten thresholds in about 8
+  ms; uniform noise is the worst case (about 360 ms and 81 MiB; Node, Apple
+  M6).
 - **Limits.** Rows scattered rather than on a grid (values at under a
   quarter of the grid's points) are refused: bin them with a 2D histogram
   or estimate a density. No time breaks or labels along lines.

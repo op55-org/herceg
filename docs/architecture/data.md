@@ -804,7 +804,7 @@ Bars crowded into columns read theirs from the same index
   [Series rows and stacks](#series-rows-and-stacks)).
 
 In Chrome, a [zoom step](../comparison.md#interaction) over ten million
-points takes about 1.5 ms. In Node on an Apple M6, streaming 10,000 points
+points takes about 1.3 ms. In Node on an Apple M6, streaming 10,000 points
 per tick into a million-point window takes a median of about 1.5 ms (whole
 columns) or 2.1 ms (five long-format series). Ticks that move the window's
 storage rebuild the index and take up to about 5 ms.

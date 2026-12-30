@@ -2465,8 +2465,8 @@ cells.
   what custom renderers draw (a column's `text` is what they know of it).
   An export holds its whole output in its `Blob`. A million rows of 20
   columns export in ~3.7 s as text (~1.7 s raw), in tasks of at most
-  ~9 ms; AG Grid Community's CSV export takes ~5.3 s (~3.1 s) in one
-  task, and its renderer's peak memory is 6 to 16 times Herceg's (see the
+  ~9 ms; AG Grid Community's CSV export takes ~5.3 s (~3.0 s) in one
+  task, and its renderer's peak memory is 6 to 18 times Herceg's (see the
   [comparison](../comparison.md#export-and-copy)).
 - Copy runs in the key's event, all at once: 5,000 rows of 20 columns
   (100,000 cells, the default limit) take ~17 ms, and 100,000 rows ~350 ms
@@ -2478,10 +2478,10 @@ cells.
   million. A minimum or maximum leaving a rolling window is found
   again from the rows, so a window of rising values costs O(window) per
   append for its minimum (see [Totals](data.md#totals)).
-- A sparkline column over a million data rows mounts in ~20–23 ms, a
+- A sparkline column over a million data rows mounts in ~19–20 ms, a
   median ~5–9 ms after TanStack Table with the same sparklines in custom
   cells (most of it indexing the rows by key), and shows ten appends a
-  second ~3 ms after it (see the
+  second ~2–3 ms after it (see the
   [comparison](../comparison.md#sparklines)). Appends to a
   view, and drops (rolling windows), build the index again, O(rows) with
   a larger factor. A window moved to a display of another pixel ratio

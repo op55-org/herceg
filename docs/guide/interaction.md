@@ -1654,20 +1654,19 @@ rows selected"), and the text alternative says "42 of 120 rows selected."
 Exports draw the selection the stores hold when called.
 
 **Following changes.** Charts showing one selection share a byte per row.
-Summaries follow its changes rather than counting it again: histograms,
-pies, funnels, treemaps, sunbursts, trees, and Sankey diagrams move the rows that
-left and joined between their items' counts and weights; box plots and
-boxen keep each group's selected values in a tree over the values' ranks,
-from which quartiles, whiskers, letter values, and outliers are read;
-violins move the rows' weights on their grid and estimate each changed
-group's density again once a frame. A change of more than an eighth of
-the rows, a mount, or rows appended to a box plot's groups count anew,
-for less than a pass over the selected rows costs. What follows the
-changes loads the first time a summary's selection changes (a few KB);
-until it has, and in static exports and server rendering, summaries count
-the selected rows by a pass, which draws the same. Brushing a scatter of a
-million rows with a histogram and a box plot following takes about 8 ms a
-step, under 1 ms of it the summaries' (Node, Apple M6).
+Summaries follow its changes rather than counting it again: histograms, pies,
+funnels, treemaps, sunbursts, trees, and Sankey diagrams move the rows that
+left and joined between their items' counts and weights; box plots and boxen
+keep each group's selected values in a tree over the values' ranks, from which
+quartiles, whiskers, letter values, and outliers are read; violins move the
+rows' weights on their grid and estimate each changed group's density again
+once a frame. A change of more than an eighth of the rows, a mount, or rows
+appended to a box plot's groups count anew, for less than a pass over the
+selected rows costs. What follows the changes loads the first time a summary's
+selection changes (a few KB); until it has, and in static exports and server
+rendering, summaries count the selected rows by a pass, which draws the same.
+Brushing a scatter of a million rows with a histogram and a box plot following
+takes about 6 ms a step, under 1 ms of it the summaries' (Node, Apple M6).
 
 **Budget.** What summaries keep to follow the changes counts against the
 binding's `budget`: 4 bytes a row for a histogram or layout mark and 64 an
@@ -1718,7 +1717,7 @@ the groups' chart highlights its groups ([what each mark
 draws](data.md#groups-highlighting-their-rows)). A bar of 1,000 groups'
 means following a brush over a million rows draws in about 3 ms a step, most
 of it the brush's membership, which charts of the source share; a bar of
-their medians takes about 14 ms, working out each changed group's median
+their medians takes about 24 ms, working out each changed group's median
 again (Node, Apple M6).
 
 ## Range navigator

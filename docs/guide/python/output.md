@@ -201,7 +201,7 @@ web.fragment(requests_chart(), id="requests", data_url="/charts/requests.bin")
   200-point line are about 49 KB of HTML; ten `to_html(full_page=False)`
   outputs are 6 MB, and `hg.to_html` of the ten, which needs no files
   served, 0.6 MB.
-- **What a page downloads.** The engine once: 227 KiB gzipped in three files,
+- **What a page downloads.** The engine once: 231 KiB gzipped in three files,
   with the series and annotation marks. Other marks, and features such as
   facets and row selections, load by family with the first chart that
   needs them, once per page

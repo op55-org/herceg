@@ -539,8 +539,8 @@ Python process ([Streamlit](packages.md#the-python-package)).
 
 **HTML output** (`Chart.to_html`, `hg.to_html`, notebook cells) embeds the same engine in
 packs, gzip in base64, of modules the build writes as CommonJS: what drawing
-any chart takes (223 KB), a pack for each family of marks and features the
-spec names, and what charts load once drawn (208 KB), unpacked only then.
+any chart takes (226 KB), a pack for each family of marks and features the
+spec names, and what charts load once drawn (209 KB), unpacked only then.
 `web/families.ts` holds the one table of what a spec needs, which the build
 writes out for Python to read. A loader of 3 KB (`python/js/page-loader.ts`)
 unpacks with an inflater of its own (`inflate.ts`): the browser's
