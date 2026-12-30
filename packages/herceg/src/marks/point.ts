@@ -412,7 +412,7 @@ export class PointMark extends RowsMark<PointSpec> implements Mark<Frozen<PointS
     const xField = this.#banded.x ? undefined : position.x;
     this.#split = new SeriesSplitter(() => this.rows(), xField, [position.y], series, spec.label);
     this.identity = { field: series, values: [position.y] };
-    const channels = pointChannels(spec, table);
+    const channels = pointChannels(spec, table, series);
     const { color, size, opacity, symbol } = channels;
     this.#toneField = color.own;
     this.#fill = spec.fill ?? color.paint;
@@ -1373,7 +1373,7 @@ function refuseBoth(options: object, flat: string, name: string): void {
  * checking the fields they name and the constants they give: colors as
  * text, as the validator does, since the chart reads them as it draws.
  */
-function pointChannels(spec: Frozen<PointSpec>, table: Table) {
+function pointChannels(spec: Frozen<PointSpec>, table: Table, series: string | undefined) {
   const encode = (spec.encode ?? {}) as Record<string, unknown>;
   const options = spec as unknown as Record<string, unknown>;
   const channel = <V>(
@@ -1407,10 +1407,13 @@ function pointChannels(spec: Frozen<PointSpec>, table: Table) {
       requireField(table, given, numbers ? NUMERIC : ANY_KIND, `point ${path}`);
       // A field named as a color the feature compiler refuses, as on lines,
       // whether or not a chart on the page loaded it.
-      return table.kind(given) === "category" ||
-        (name === "color" && !!globalThis.CSS?.supports("color", given))
-        ? { given, compiled: { spec: { field: given }, path } }
-        : { given, own: given };
+      if (name === "color" && globalThis.CSS?.supports("color", given))
+        return { given, compiled: { spec: { field: given }, path } };
+      if (table.kind(given) !== "category") return { given, own: given };
+      // The series field colors series, as the chart does.
+      return name === "color" && given === series
+        ? { given }
+        : { given, compiled: { spec: { field: given }, path } };
     }
     if (typeof given !== "object" || given === null) return { given };
     const c = given as ChannelSpec<V> & { field?: string; scale?: unknown };
